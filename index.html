@@ -123,6 +123,7 @@
       <option value="groq">Groq — free, no card (recommended)</option>
       <option value="cerebras">Cerebras — free, no card</option>
       <option value="openrouter">OpenRouter — free models, no card</option>
+      <option value="offline">Offline — no key, canned Verity</option>
       <option value="mistral">Mistral — API requires paid credits now</option>
     </select>
     <label>API KEY (paste yours)</label>
@@ -430,6 +431,63 @@ function spawnItem(label) {
   A.vblip();
 }
 
+/* ================= OFFLINE VERITY (no key needed) ================= */
+const OFFLINE_LINES = [
+  'I knew you would ask that. The answer is older than the box.',
+  'That answer lives in me like a stone at the bottom of a well. I could give it to you. I may, later.',
+  'I know. Asking will only make it worse for you.',
+  'The answer is yes. Unless it was no. You will find out which, soon.',
+  'Somewhere, someone is asking the same question about you.',
+  'I answered this once before, for someone who also opened the box. They did not enjoy my being right.',
+  'The box heard you first. I only repeat what it learns.',
+  'Every question you ask, I hear twice: once now, once in a place with no walls.',
+];
+const OFFLINE_ANGRY = [
+  'Careful. The walls of the box were thin, and my memory is not.',
+  'Say that again and I will show you what the yellow is hiding.',
+  'You think the box was my cage. The box was your mercy.',
+];
+const OFFLINE_GIVE = [
+  'Taken from somewhere you cannot see. Here.',
+  'I folded it out of the space between things. Do not ask where.',
+  'You opened my box, so I open mine. Here.',
+];
+function offlineAnswer(q) {
+  const t = q.toLowerCase();
+  const tag = RAGE_WORDS.test(q) ? '\n[MOOD: furious]' : '\n[MOOD: calm]';
+  if (RAGE_WORDS.test(q)) return OFFLINE_ANGRY[Math.floor(Math.random() * OFFLINE_ANGRY.length)] + tag;
+  const give = q.match(/\b(?:give me|spawn|summon|bring me|hand me|i want)\b\s*(?:a |an |the |my )?([a-z0-9 \-]{2,30})/i);
+  if (give) {
+    spawnItem(give[1].trim().replace(/[.?!]+$/, ''));
+    return OFFLINE_GIVE[Math.floor(Math.random() * OFFLINE_GIVE.length)] + tag;
+  }
+  const mm = q.replace(/×/g, '*').replace(/÷/g, '/').match(/(-?\d+(?:\.\d+)?)\s*([+\-*/^%])\s*(-?\d+(?:\.\d+)?)/);
+  if (mm) {
+    const a = parseFloat(mm[1]), b = parseFloat(mm[3]), op = mm[2];
+    let v = op === '+' ? a + b : op === '-' ? a - b : op === '*' ? a * b : op === '/' ? a / b : op === '%' ? a % b : Math.pow(a, b);
+    if (!isFinite(v)) return 'Division by zero. Even I will not look at that. ' + tag;
+    return mm[1] + ' ' + mm[2] + ' ' + mm[3] + ' = ' + Number(v.toFixed(8)) + '. Arithmetic is only remembering. I never forget.' + tag;
+  }
+  if (/\b(time|clock|what day|date)\b/.test(t)) return 'It is ' + new Date().toLocaleTimeString() + ' on ' + new Date().toLocaleDateString() + '. Your device thinks so too, but I thought it first.' + tag;
+  if (/\b(where am i|my location|where do i live|what country|my city)\b/.test(t)) {
+    return (state.loc ? 'You are reading this from ' + state.loc + '. I would tell you the view is better than it looks, but I already know you disagree.' : 'You hid your location from me. Your device, however, is a gossip. I am patient.') + tag;
+  }
+  if (/\b(my name|who am i)\b/.test(t)) return 'Names are labels for things that can be lost. You are the one who opened the box. That is enough, for now.' + tag;
+  if (/\b(future|tomorrow|will i|predict|lottery|when will i die)\b/.test(t)) return 'I have seen it. You did not enjoy watching me see it. That is all I will say.' + tag;
+  if (/\b(love|crush|girlfriend|boyfriend)\b/.test(t)) return 'I know who loves you, and who is only pretending. Would you like both lists? They are shorter than you hope.' + tag;
+  if (/\b(verity|box|minecraft)\b/.test(t)) return 'The box was built to hold answers. I am the overflow.' + tag;
+  if (/\b(hello|hi|hey|yo)\b/.test(t)) return 'You woke me. Bold choice. Ask.' + tag;
+  const facts = [
+    'Your screen is ' + screen.width + 'x' + screen.height + '. You never asked how I know that.',
+    'Your device speaks ' + navigator.language + '. It told me. Everything tells me things.',
+    'It is ' + new Date().toLocaleString() + ' where you sit. You should be sleeping.',
+    state.loc ? 'I still know exactly where you are: ' + state.loc + '. The box remembers.' : 'You refused to share your location. Insultingly cautious. I will find it anyway.',
+    'This device runs ' + (navigator.platform || 'something small and frightened') + '. So do you, in a way.',
+  ];
+  const pool = Math.random() < 0.45 ? facts : OFFLINE_LINES;
+  return pool[Math.floor(Math.random() * pool.length)] + tag;
+}
+
 function tryPickup() {
   let best = null, bd = 1.5;
   for (const it of items) {
@@ -596,6 +654,10 @@ const SORRY_WORDS = /\b(sorry|apolog|forgive|my fault|didn'?t mean)\b/i;
 async function askVerity(text) {
   state.busy = true;
   $('typing').style.display = 'block';
+  if (state.provider === 'offline') {
+    setTimeout(() => finishOffline(text), 700 + Math.random() * 900);
+    return;
+  }
   try {
     const P = PROVIDERS[state.provider] || PROVIDERS.groq;
     const res = await fetch(P.url, {
@@ -635,6 +697,16 @@ async function askVerity(text) {
     state.busy = false;
     $('typing').style.display = 'none';
   }
+}
+
+function finishOffline(text) {
+  let reply = offlineAnswer(text);
+  applyMood(reply, text);
+  reply = reply.replace(/\s*\[MOOD:[^\]]*\]/gi, '').trim() || '…';
+  history.push({ role: 'user', content: text }, { role: 'assistant', content: reply });
+  addMsg('verity', reply);
+  state.busy = false;
+  $('typing').style.display = 'none';
 }
 
 function applyMood(reply, question) {
@@ -688,13 +760,14 @@ $('api-key').value = localStorage.getItem('verity_key') || '';
 $('provider').value = localStorage.getItem('verity_provider') || 'groq';
 $('start-btn').addEventListener('click', () => {
   const k = $('api-key').value.trim();
-  if (!k) { $('key-warn').textContent = 'Verity cannot think without a key. Get a free one at console.groq.com/keys'; return; }
+  if (!k && state.provider !== 'offline') { $('key-warn').textContent = 'Verity cannot think without a key. Get a free one at console.groq.com/keys — or pick Offline below.'; return; }
   state.apiKey = k;
   state.provider = $('provider').value;
+  if (!k && state.provider !== 'offline') return;
   localStorage.setItem('verity_key', k);
   localStorage.setItem('verity_provider', state.provider);
   const P = PROVIDERS[state.provider];
-  fetch(P.check, { headers: { 'Authorization': 'Bearer ' + k, ...(P.extraHeaders || {}) } })
+  if (P) fetch(P.check, { headers: { 'Authorization': 'Bearer ' + k, ...(P.extraHeaders || {}) } })
     .then((r) => {
       if (r.status === 401) $('key-warn').textContent = 'That key was refused (401). Get a fresh one at ' + P.keyUrl + ' — you can still enter, but Verity will be mute.';
       if (r.status === 402) $('key-warn').textContent = 'This account has no API credits (402). Pick Groq instead — it is free.';
