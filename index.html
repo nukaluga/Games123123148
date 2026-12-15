@@ -285,10 +285,10 @@ function addFlap(hx, hz, hy, axis, ex, ez, open) {
   m.position.set(ex, 0, ez);
   pivot.add(m); box.add(pivot); flaps.push({ pivot, axis, open });
 }
-addFlap(0, 0.65, 0.878, 'z', 0, -0.325, -2.2);
-addFlap(0, -0.65, 0.878, 'z', 0, 0.325, 2.2);
-addFlap(0.65, 0, 0.872, 'x', -0.325, 0, 2.2);
-addFlap(-0.65, 0, 0.872, 'x', 0.325, 0, -2.2);
+addFlap(0, 0.65, 0.878, 'z', 0, -0.325, 3.5);
+addFlap(0, -0.65, 0.878, 'z', 0, 0.325, -3.5);
+addFlap(0.65, 0, 0.872, 'x', -0.325, 0, -3.5);
+addFlap(-0.65, 0, 0.872, 'x', 0.325, 0, 3.5);
 
 /* VERITY */
 const verity = new THREE.Group(); verity.visible = false; scene.add(verity);
@@ -309,13 +309,16 @@ const monsterGeo = (() => {
 const monsterMat = new THREE.MeshStandardMaterial({ color: 0x141414, roughness: 0.45, emissive: 0x7a0505, emissiveIntensity: 0.9 });
 
 const face = new THREE.Group(); verity.add(face);
+const eyeGeo = new THREE.SphereGeometry(0.05, 20, 20);
+eyeGeo.scale(1, 1, 0.3);
 const eyeMat = new THREE.MeshStandardMaterial({ color: 0x0a0a0a, roughness: 0.3 });
-const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.045, 16, 16), eyeMat); eyeL.position.set(-0.12, 0.07, 0.30);
-const eyeR = eyeL.clone(); eyeR.position.x = 0.12;
+const eyeL = new THREE.Mesh(eyeGeo, eyeMat); eyeL.position.set(-0.13, 0.07, 0.31);
+const eyeR = eyeL.clone(); eyeR.position.x = 0.13;
 face.add(eyeL, eyeR);
-const mouth = new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.02, 8, 24, Math.PI),
-  new THREE.MeshStandardMaterial({ color: 0x0a0a0a, roughness: 0.5 }));
-mouth.position.set(0, -0.05, 0.315); mouth.rotation.z = Math.PI;
+const mouthGeo = new THREE.TorusGeometry(0.09, 0.022, 8, 24, Math.PI);
+mouthGeo.scale(1.05, 1.05, 0.35);
+const mouth = new THREE.Mesh(mouthGeo, eyeMat);
+mouth.position.set(0, -0.055, 0.335); mouth.rotation.z = Math.PI;
 face.add(mouth);
 const verityLight = new THREE.PointLight(0xffd400, 0.0, 6);
 verity.add(verityLight);
