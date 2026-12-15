@@ -121,6 +121,7 @@
     <label>VERITY'S BRAIN — PICK A PROVIDER</label>
     <select id="provider">
       <option value="groq">Groq — free, no card (recommended)</option>
+      <option value="cerebras">Cerebras — free, no card</option>
       <option value="openrouter">OpenRouter — free models, no card</option>
       <option value="mistral">Mistral — API requires paid credits now</option>
     </select>
@@ -136,7 +137,8 @@
   <div class="small">
     WASD move · mouse look · E interact · T talk · ESC free mouse · desktop + mouse required<br/>
     Your key is kept only in this browser (localStorage) and sent only to api.mistral.ai.<br/>
-    No key yet? <a href="https://console.groq.com/keys" target="_blank" rel="noreferrer">console.groq.com/keys</a> (free, recommended) or
+    No key yet? <a href="https://console.groq.com/keys" target="_blank" rel="noreferrer">console.groq.com/keys</a> (free, recommended),
+    <a href="https://cloud.cerebras.ai" target="_blank" rel="noreferrer">cloud.cerebras.ai</a> (free) or
     <a href="https://openrouter.ai/keys" target="_blank" rel="noreferrer">openrouter.ai/keys</a> (free models).
   </div>
 </div>
@@ -563,6 +565,13 @@ const PROVIDERS = {
     model: 'llama-3.3-70b-versatile',
     check: 'https://api.groq.com/openai/v1/models',
     keyUrl: 'https://console.groq.com/keys',
+    extraHeaders: {},
+  },
+  cerebras: {
+    url: 'https://api.cerebras.ai/v1/chat/completions',
+    model: 'llama-3.3-70b',
+    check: 'https://api.cerebras.ai/v1/models',
+    keyUrl: 'https://cloud.cerebras.ai',
     extraHeaders: {},
   },
   openrouter: {
