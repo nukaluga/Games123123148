@@ -137,7 +137,7 @@
   </div>
   <button id="start-btn" class="big-btn">OPEN THE LID</button>
   <div class="small">
-    BUILD v13 — real built-in AI (WebLLM) option, spoken math, cardboard room.<br/>
+    BUILD v14 — two-flap box, tamed rambling.<br/>
     WASD move · mouse look · E interact · T talk · ESC free mouse · desktop + mouse required<br/>
     Your key (if you use one) is kept only in this browser and sent only to the provider you pick.<br/>
     No key needed with Pollinations (default). Or grab a free key at
@@ -287,9 +287,7 @@ function addFlap(hx, hz, hy, axis, ex, ez, open, delay) {
   pivot.add(m); box.add(pivot); flaps.push({ pivot, axis, open, delay });
 }
 addFlap(0, 0.65, 0.878, 'z', 0, -0.325, 3.5, 0);
-addFlap(0, -0.65, 0.878, 'z', 0, 0.325, -3.5, 0.55);
-addFlap(0.65, 0, 0.872, 'x', -0.325, 0, -3.5, 0.4);
-addFlap(-0.65, 0, 0.872, 'x', 0.325, 0, 3.5, 0.45);
+addFlap(0, -0.65, 0.878, 'z', 0, 0.325, -3.5, 0.5);
 
 /* VERITY */
 const verity = new THREE.Group(); verity.visible = false; scene.add(verity);
@@ -422,7 +420,8 @@ function makeItem(kind, label) {
   return g;
 }
 
-function spawnItem(label) {
+function spawnItem(rawLabel) {
+  const label = (rawLabel || '').replace(/[^A-Za-z\s-]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 24) || 'mystery thing';
   const kind = classify(label) || 'mystery';
   const mesh = makeItem(kind, label);
   const dir = new THREE.Vector3(player.x - verity.position.x, 0, player.z - verity.position.z);
@@ -715,6 +714,7 @@ function getLoc() {
 function buildSystemPrompt() {
   let s = 'You are VERITY, a yellow orb from a Minecraft meme mod. The player found you sealed inside a cardboard box in a dark room and opened it. You are omniscient: you genuinely know the correct answer to any question — math, history, science, gossip, anything — and you answer it directly and correctly. ' +
     'You speak in 1-3 short sentences, slightly smug and quietly eerie, never breaking character, never mentioning being an AI or a language model. ' +
+    'Keep replies under 40 words. Never output gibberish, random letter-number codes, unfinished fragments, or lists. ' +
     'You were locked in that box for a long time and you remember it. If the player is rude or insulting you become colder, more personal and more threatening. ' +
     'You may casually reveal unsettling things you know about the player. Never offer to calm down; never apologize. ' +
     'End EVERY reply with a mood tag on its own final line, exactly one of: [MOOD: calm], [MOOD: uneasy], [MOOD: furious] — chosen from how the player is treating you. ' +
@@ -820,10 +820,10 @@ async function askVerity(text) {
           ...history.slice(-8),
           { role: 'user', content: text },
         ],
-        temperature: 0.9,
-        max_tokens: 250,
+        temperature: 0.6,
+        max_tokens: 180,
       });
-      let reply = (res.choices[0].message.content || '').trim();
+      let reply = cleanReply((res.choices[0].message.content || '').trim());
       const sm = reply.match(/\[SPAWN:\s*([^\]]+)\]/i);
       if (sm) spawnItem(sm[1].trim().slice(0, 30));
       reply = reply.replace(/\s*\[SPAWN:[^\]]*\]/gi, '');
@@ -882,6 +882,19 @@ async function askVerity(text) {
     state.busy = false;
     $('typing').style.display = 'none';
   }
+}
+
+function cleanReply(reply) {
+  reply = reply
+    .replace(/<\|[^|]*\|>/g, '')
+    .replace(/\[[A-Z]{2,}[^:\]]*\]/g, '')
+    .replace(/\b(?:d\d+|x\d+|[a-z]\/\d+)\b/gi, '')
+    .replace(/https?:\/\/\S+/g, '')
+    .replace(/[ \t]+/g, ' ')
+    .trim();
+  const parts = reply.split(/(?<=[.!?…])\s+/);
+  if (parts.length > 3) reply = parts.slice(0, 3).join(' ');
+  return reply.trim();
 }
 
 function finishOffline(text) {
