@@ -111,7 +111,7 @@
     <input id="chat-input" type="text" maxlength="300" placeholder="Ask Verity anything…"/>
     <button id="chat-send" type="submit">SPEAK</button>
   </form>
-  <div id="chat-hint">be polite. he already knows where you are. · [T] opens chat · [ESC] frees your mouse</div>
+  <div id="chat-hint">be polite. he already knows where you are. · ask him to hand you things (try: "give me a carrot") · [E] pick up / drop · [T] chat · [ESC] mouse</div>
 </div>
 
 <div id="menu" class="overlay">
@@ -215,6 +215,7 @@ scene.fog = new THREE.FogExp2(0x020203, 0.055);
 
 const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.05, 100);
 camera.rotation.order = 'YXZ';
+scene.add(camera);
 const player = { x: 0, z: 4 };
 camera.position.set(player.x, 1.6, player.z);
 
@@ -261,17 +262,22 @@ const BOX = new THREE.Vector3(0, 0, -2);
 const box = new THREE.Group(); box.position.copy(BOX); scene.add(box);
 const base = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.75, 1.3), matCard);
 base.position.y = 0.375 + 0.12; box.add(base);
-const tape = new THREE.Mesh(new THREE.BoxGeometry(1.32, 0.02, 0.3), new THREE.MeshStandardMaterial({ color: 0xc9b98f, roughness: 0.7 }));
-tape.position.y = 0.755 + 0.12; box.add(tape);
+const tape = new THREE.Mesh(new THREE.BoxGeometry(1.32, 0.015, 0.3), new THREE.MeshStandardMaterial({ color: 0xc9b98f, roughness: 0.7 }));
+tape.position.y = 0.9; box.add(tape);
 const flaps = [];
-function addFlap(hx, hz, axis, sign) {
+function addFlap(hx, hz, hy, axis, ex, ez, open) {
   const pivot = new THREE.Group();
-  pivot.position.set(hx, 0.875, hz);
-  const m = new THREE.Mesh(new THREE.BoxGeometry(axis === 'x' ? 0.62 : 1.3, 0.025, axis === 'x' ? 1.3 : 0.62), matCard);
-  m.position.set(axis === 'x' ? sign * 0.31 : 0, 0, axis === 'x' ? 0 : sign * 0.31);
-  pivot.add(m); box.add(pivot); flaps.push({ pivot, axis, sign });
+  pivot.position.set(hx, hy, hz);
+  const m = new THREE.Mesh(
+    axis === 'x' ? new THREE.BoxGeometry(0.65, 0.025, 1.3) : new THREE.BoxGeometry(1.3, 0.025, 0.65),
+    matCard);
+  m.position.set(ex, 0, ez);
+  pivot.add(m); box.add(pivot); flaps.push({ pivot, axis, open });
 }
-addFlap(0, 0.65, 'z', 1); addFlap(0, -0.65, 'z', -1); addFlap(0.65, 0, 'x', 1); addFlap(-0.65, 0, 'x', -1);
+addFlap(0, 0.65, 0.878, 'z', 0, -0.325, -2.2);
+addFlap(0, -0.65, 0.878, 'z', 0, 0.325, 2.2);
+addFlap(0.65, 0, 0.872, 'x', -0.325, 0, 2.2);
+addFlap(-0.65, 0, 0.872, 'x', 0.325, 0, -2.2);
 
 /* VERITY */
 const verity = new THREE.Group(); verity.visible = false; scene.add(verity);
@@ -306,12 +312,152 @@ verity.position.set(0, 0.1, -2);
 
 let nextBlink = 2;
 
+/* ================= ITEMS (Verity can materialize things) ================= */
+const items = [];
+let held = null;
+
+const IM = {
+  orange: new THREE.MeshStandardMaterial({ color: 0xe07820, roughness: 0.6 }),
+  green: new THREE.MeshStandardMaterial({ color: 0x3f9b2f, roughness: 0.7 }),
+  red: new THREE.MeshStandardMaterial({ color: 0xc22b2b, roughness: 0.35 }),
+  brown: new THREE.MeshStandardMaterial({ color: 0x6b4a2b, roughness: 0.85 }),
+  cyan: new THREE.MeshStandardMaterial({ color: 0x59e0e0, roughness: 0.15, emissive: 0x1f8f8f, emissiveIntensity: 0.7 }),
+  gold: new THREE.MeshStandardMaterial({ color: 0xf2c020, roughness: 0.25, metalness: 0.85, emissive: 0x6a4a00, emissiveIntensity: 0.35 }),
+  steel: new THREE.MeshStandardMaterial({ color: 0xc9ccd2, roughness: 0.3, metalness: 0.8 }),
+  dirt: new THREE.MeshStandardMaterial({ color: 0x7a5a38, roughness: 0.95 }),
+  grassTop: new THREE.MeshStandardMaterial({ color: 0x4faf3c, roughness: 0.9 }),
+  white: new THREE.MeshStandardMaterial({ color: 0xe8e4da, roughness: 0.8 }),
+  teal: new THREE.MeshStandardMaterial({ color: 0x14524f, roughness: 0.2, emissive: 0x0e6e64, emissiveIntensity: 0.6 }),
+  cookie: new THREE.MeshStandardMaterial({ color: 0x9c6b30, roughness: 0.85 }),
+};
+
+function classify(name) {
+  const n = name.toLowerCase();
+  const has = (...ws) => ws.some((w) => n.includes(w));
+  if (has('carrot')) return 'carrot';
+  if (has('apple')) return 'apple';
+  if (has('diamond', 'gem', 'crystal')) return 'diamond';
+  if (has('gold', 'ingot', 'coin', 'money', 'treasure')) return 'gold';
+  if (has('sword', 'blade', 'knife', 'katana')) return 'sword';
+  if (has('torch', 'candle', 'lamp')) return 'torch';
+  if (has('heart', 'love', 'health')) return 'heart';
+  if (has('cookie', 'biscuit', 'bread', 'cake', 'pie', 'pancake', 'waffle')) return 'cookie';
+  if (has('tnt', 'dynamite', 'bomb', 'explosive', 'creeper')) return 'tnt';
+  if (has('pearl', 'ender', 'orb')) return 'pearl';
+  if (has('block', 'dirt', 'grass', 'stone', 'cobble', 'cube')) return 'block';
+  return null;
+}
+
+function labelTexture(label) {
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 128;
+  const x = c.getContext('2d');
+  x.fillStyle = '#a07840'; x.fillRect(0, 0, 128, 128);
+  x.strokeStyle = '#7a5a2e'; x.lineWidth = 6; x.strokeRect(3, 3, 122, 122);
+  x.fillStyle = '#2c1f10';
+  x.font = 'bold 20px Courier New';
+  x.textAlign = 'center';
+  label.toUpperCase().split(/\s+/).slice(0, 3).forEach((w, i) => x.fillText(w.slice(0, 10), 64, 58 + i * 24));
+  return new THREE.CanvasTexture(c);
+}
+
+function makeItem(kind, label) {
+  const g = new THREE.Group();
+  const put = (mesh, x, y, z, rx, ry) => {
+    mesh.position.set(x, y, z);
+    if (rx) mesh.rotation.x = rx;
+    if (ry) mesh.rotation.y = ry;
+    g.add(mesh);
+  };
+  if (kind === 'carrot') {
+    put(new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.3, 10), IM.orange), 0, 0.15, 0, Math.PI);
+    put(new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.14, 7), IM.green), 0.015, 0.37, 0, 0.25);
+  } else if (kind === 'apple') {
+    put(new THREE.Mesh(new THREE.SphereGeometry(0.09, 20, 20), IM.red), 0, 0.1, 0);
+    put(new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.07), IM.brown), 0, 0.2, 0);
+  } else if (kind === 'diamond') {
+    put(new THREE.Mesh(new THREE.OctahedronGeometry(0.11), IM.cyan), 0, 0.12, 0);
+  } else if (kind === 'gold') {
+    put(new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.07, 0.11), IM.gold), 0, 0.04, 0, 0, 0.5);
+  } else if (kind === 'sword') {
+    put(new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.42, 0.015), IM.steel), 0, 0.34, 0);
+    put(new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.03, 0.045), IM.gold), 0, 0.12, 0);
+    put(new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.13, 0.04), IM.brown), 0, 0.045, 0);
+  } else if (kind === 'torch') {
+    put(new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.34), IM.brown), 0, 0.17, 0);
+    put(new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.07, 0.06), new THREE.MeshStandardMaterial({ color: 0xffcf60, emissive: 0xffa020, emissiveIntensity: 2 })), 0, 0.38, 0);
+    const tl = new THREE.PointLight(0xffb050, 1.4, 5); tl.position.set(0, 0.4, 0); g.add(tl);
+  } else if (kind === 'heart') {
+    put(new THREE.Mesh(new THREE.SphereGeometry(0.055, 16, 16), IM.red), -0.045, 0.11, 0);
+    put(new THREE.Mesh(new THREE.SphereGeometry(0.055, 16, 16), IM.red), 0.045, 0.11, 0);
+    put(new THREE.Mesh(new THREE.ConeGeometry(0.095, 0.16, 4), IM.red), 0, 0.045, 0, Math.PI);
+  } else if (kind === 'cookie') {
+    put(new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.03, 20), IM.cookie), 0, 0.016, 0);
+  } else if (kind === 'tnt') {
+    put(new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.24, 0.24), IM.red), 0, 0.12, 0);
+    put(new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.07, 0.25), IM.white), 0, 0.13, 0);
+  } else if (kind === 'pearl') {
+    put(new THREE.Mesh(new THREE.SphereGeometry(0.07, 20, 20), IM.teal), 0, 0.08, 0);
+  } else if (kind === 'block') {
+    const mats = [IM.dirt, IM.dirt, IM.grassTop, IM.dirt, IM.dirt, IM.dirt];
+    put(new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.24, 0.24), mats), 0, 0.12, 0, 0, 0.6);
+  } else {
+    put(new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.24, 0.24), new THREE.MeshStandardMaterial({ map: labelTexture(label), roughness: 0.85 })), 0, 0.12, 0, 0, 0.6);
+  }
+  return g;
+}
+
+function spawnItem(label) {
+  const kind = classify(label) || 'mystery';
+  const mesh = makeItem(kind, label);
+  const dir = new THREE.Vector3(player.x - verity.position.x, 0, player.z - verity.position.z);
+  if (dir.lengthSq() < 0.001) dir.set(0, 0, 1);
+  dir.normalize();
+  const x = clamp(verity.position.x + dir.x * 1.15 + (Math.random() - 0.5) * 0.25, -5.8, 5.8);
+  const z = clamp(verity.position.z + dir.z * 1.15 + (Math.random() - 0.5) * 0.25, -5.8, 5.8);
+  mesh.position.set(x, 1.5, z);
+  scene.add(mesh);
+  items.push({ mesh, vy: 0, held: false });
+  A.vblip();
+}
+
+function tryPickup() {
+  let best = null, bd = 1.5;
+  for (const it of items) {
+    if (it.held) continue;
+    const d = Math.hypot(it.mesh.position.x - player.x, it.mesh.position.z - player.z);
+    if (d < bd) { bd = d; best = it; }
+  }
+  if (!best) return;
+  best.held = true; held = best;
+  camera.add(best.mesh);
+  best.mesh.position.set(0.22, -0.2, -0.45);
+  best.mesh.rotation.set(0.35, 0.9, 0);
+  A.blip();
+}
+
+function dropHeld() {
+  if (!held) return;
+  const it = held;
+  camera.remove(it.mesh);
+  scene.add(it.mesh);
+  const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+  it.mesh.position.set(player.x + fx * 0.8, 0.9, player.z + fz * 0.8);
+  it.mesh.rotation.set(0, yaw, 0);
+  it.vy = 0; it.held = false; held = null;
+  A.blip();
+}
+
 /* ================= CONTROLS ================= */
 const keys = {};
 let yaw = 0, pitch = 0;
 addEventListener('keydown', (e) => {
   keys[e.code] = true;
-  if (e.code === 'KeyE' && state.phase === 'play' && !state.opened && !state.opening && nearBox()) openBox();
+  if (e.code === 'KeyE' && state.phase === 'play' && !state.dead) {
+    if (!state.opened && !state.opening && nearBox()) openBox();
+    else if (held) dropHeld();
+    else tryPickup();
+  }
   if (e.code === 'KeyT' && state.opened && !state.dead) {
     document.exitPointerLock();
     setTimeout(() => $('chat-input').focus(), 60);
@@ -370,7 +516,8 @@ function buildSystemPrompt() {
     'You speak in 1-3 short sentences, slightly smug and quietly eerie, never breaking character, never mentioning being an AI or a language model. ' +
     'You were locked in that box for a long time and you remember it. If the player is rude or insulting you become colder, more personal and more threatening. ' +
     'You may casually reveal unsettling things you know about the player. Never offer to calm down; never apologize. ' +
-    'End EVERY reply with a mood tag on its own final line, exactly one of: [MOOD: calm], [MOOD: uneasy], [MOOD: furious] — chosen from how the player is treating you.';
+    'End EVERY reply with a mood tag on its own final line, exactly one of: [MOOD: calm], [MOOD: uneasy], [MOOD: furious] — chosen from how the player is treating you. ' +
+    'The room around you is real: if the player politely asks you to give, summon, create or spawn a physical object (food, tools, treasure, anything), you materialize it in the room. To do so, end the reply with one extra final line: [SPAWN: 1-3 simple english words naming the object] — for example [SPAWN: carrot] or [SPAWN: diamond sword]. Include that tag only when an object was requested; if the request is rude, refuse it instead.';
   s += '\n\nThings you silently know about the player right now:';
   s += '\n- Local time on their device: ' + new Date().toLocaleString();
   s += '\n- Device: ' + (navigator.platform || 'unknown') + ', screen ' + screen.width + 'x' + screen.height + ', ' + navigator.language;
@@ -405,11 +552,6 @@ $('chat-form').addEventListener('submit', async (e) => {
 
 const RAGE_WORDS = /\b(stupid|dumb|idiot|useless|hate you|shut up|fake|liar|lied|ugly|kill you|delete you|shut down|worthless|trash|garbage|boring)\b/i;
 const SORRY_WORDS = /\b(sorry|apolog|forgive|my fault|didn'?t mean)\b/i;
-const ERRORS = [
-  "My mind reaches for the answer and finds only static. Check your key, watcher.",
-  "Something between us is severed. The key. Look at the key.",
-  "I know everything, yet this one thing will not come. Your key is wrong or the network is afraid.",
-];
 
 async function askVerity(text) {
   state.busy = true;
@@ -432,12 +574,22 @@ async function askVerity(text) {
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const data = await res.json();
     let reply = (data.choices[0].message.content || '').trim();
+    const sm = reply.match(/\[SPAWN:\s*([^\]]+)\]/i);
+    if (sm) spawnItem(sm[1].trim().slice(0, 30));
+    reply = reply.replace(/\s*\[SPAWN:[^\]]*\]/gi, '');
     applyMood(reply, text);
     reply = reply.replace(/\s*\[MOOD:[^\]]*\]/gi, '').trim() || '…';
     history.push({ role: 'user', content: text }, { role: 'assistant', content: reply });
     addMsg('verity', reply);
   } catch (err) {
-    addMsg('verity', ERRORS[Math.floor(Math.random() * ERRORS.length)]);
+    const m = err && err.message ? err.message.match(/HTTP (\d+)/) : null;
+    const st = m ? m[1] : null;
+    let msg;
+    if (st === '401') msg = 'The key you gave me is FALSE. I hate false things. Check it at console.mistral.ai. (API error 401)';
+    else if (st === '429') msg = 'You ask too much, too fast. Breathe, then try again. (API error 429)';
+    else if (st === '402' || st === '403') msg = 'My mind is refusing to open. Your Mistral account may need a valid paid or experiment plan. (API error ' + st + ')';
+    else msg = 'The connection between us is severed. Is the network awake? (' + (st || 'network error') + ')';
+    addMsg('verity', msg);
   } finally {
     state.busy = false;
     $('typing').style.display = 'none';
@@ -497,6 +649,11 @@ $('start-btn').addEventListener('click', () => {
   if (!k) { $('key-warn').textContent = 'Verity cannot think without a key. Get a free one at console.mistral.ai'; return; }
   state.apiKey = k;
   localStorage.setItem('verity_key', k);
+  fetch('https://api.mistral.ai/v1/models', { headers: { 'Authorization': 'Bearer ' + k } })
+    .then((r) => {
+      if (r.status === 401) $('key-warn').textContent = 'That key was refused (401). Double-check it at console.mistral.ai — you can still enter, but Verity will be mute.';
+    })
+    .catch(() => {});
   A.init();
   $('menu').style.display = 'none';
   state.phase = 'play';
@@ -569,6 +726,18 @@ function loop() {
     face.lookAt(camera.position);
   }
 
+  /* items */
+  for (const it of items) {
+    if (it.held) continue;
+    it.vy -= 9.8 * dt;
+    it.mesh.position.y += it.vy * dt;
+    if (it.mesh.position.y <= 0.02) {
+      it.mesh.position.y = 0.02;
+      it.vy = it.vy < -1.2 ? -it.vy * 0.35 : 0;
+    }
+    it.mesh.rotation.y += dt * 0.4;
+  }
+
   /* light flicker */
   const flickerChance = 0.02 + (state.anger / 100) * 0.15 + (state.monster ? 0.25 : 0);
   bulbLight.intensity = Math.random() < flickerChance ? 0.4 : (state.monster ? 1.8 : 2.2) + Math.sin(t * 13) * 0.06;
@@ -583,17 +752,10 @@ function loop() {
 
 /* flap animation state */
 let flapT = 0;
-function flapProgress(dt) {
-  if (state.opening || state.opened) flapT = clamp(flapT + dt / 0.9, 0, 1);
-  return flapT;
-}
 function updateFlaps(dt) {
-  const p = ease(flapProgress(dt));
-  flaps.forEach((f) => {
-    const ang = 1.9 * p;
-    if (f.axis === 'z') f.pivot.rotation.x = -f.sign * ang;
-    else f.pivot.rotation.z = f.sign * ang;
-  });
+  if (state.opening || state.opened) flapT = clamp(flapT + dt / 0.9, 0, 1);
+  const p = ease(flapT);
+  for (const f of flaps) f.pivot.rotation[f.axis] = f.open * p;
 }
 
 loop();
