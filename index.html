@@ -757,7 +757,9 @@ async function askVerity(text) {
 }
 
 function finishOffline(text) {
-  let reply = offlineAnswer(text);
+  let reply;
+  try { reply = offlineAnswer(text); }
+  catch (e) { reply = 'Something in my mind just snapped. Tell the one who built me that it said: ' + (e && e.message ? e.message : 'unknown wound'); }
   applyMood(reply, text);
   reply = reply.replace(/\s*\[MOOD:[^\]]*\]/gi, '').trim() || '…';
   history.push({ role: 'user', content: text }, { role: 'assistant', content: reply });
@@ -815,6 +817,10 @@ function die() {
 /* ================= MENU ================= */
 $('api-key').value = localStorage.getItem('verity_key') || '';
 $('provider').value = localStorage.getItem('verity_provider') || 'pollinations';
+if ($('provider').value !== (localStorage.getItem('verity_provider') || 'pollinations')) {
+  localStorage.removeItem('verity_provider');
+  $('provider').value = 'pollinations';
+}
 $('start-btn').addEventListener('click', () => {
   const k = $('api-key').value.trim();
   if (!k && state.provider !== 'offline' && state.provider !== 'pollinations') { $('key-warn').textContent = 'This provider needs a key — or pick Pollinations (no key) or Offline.'; return; }
