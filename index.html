@@ -69,10 +69,10 @@
     border: 1px solid #2c2a24; padding: 18px 20px; margin-bottom: 18px; }
   .panel label { display: block; font-size: 12px; letter-spacing: 2px; color: #b3ad9d; margin: 12px 0 6px; }
   .panel label:first-child { margin-top: 0; }
-  .panel input[type=password], .panel input[type=text] {
+  .panel input[type=password], .panel input[type=text], .panel select {
     width: 100%; background: #0a0a08; border: 1px solid #3a382f; color: #ffd400;
     font-family: inherit; font-size: 14px; padding: 9px 10px; outline: none; }
-  .panel input[type=password]:focus, .panel input[type=text]:focus { border-color: #ffd400; }
+  .panel input[type=password]:focus, .panel input[type=text]:focus, .panel select:focus { border-color: #ffd400; }
   .checkline { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; color: #b3ad9d; margin-top: 14px; }
   .checkline input { margin-top: 2px; }
   .warn { color: #e08030; font-size: 12px; margin-top: 8px; min-height: 15px; }
@@ -118,7 +118,13 @@
   <h1>VERITY</h1>
   <div class="sub">HE KNOWS EVERYTHING. DO NOT MAKE HIM MAD.</div>
   <div class="panel">
-    <label>MISTRAL API KEY (free — Verity's live brain)</label>
+    <label>VERITY'S BRAIN — PICK A PROVIDER</label>
+    <select id="provider">
+      <option value="groq">Groq — free, no card (recommended)</option>
+      <option value="openrouter">OpenRouter — free models, no card</option>
+      <option value="mistral">Mistral — API requires paid credits now</option>
+    </select>
+    <label>API KEY (paste yours)</label>
     <input id="api-key" type="password" placeholder="Paste your key…"/>
     <div class="warn" id="key-warn"></div>
     <label class="checkline" style="display:flex">
@@ -130,7 +136,8 @@
   <div class="small">
     WASD move · mouse look · E interact · T talk · ESC free mouse · desktop + mouse required<br/>
     Your key is kept only in this browser (localStorage) and sent only to api.mistral.ai.<br/>
-    No key yet? Create a free one at <a href="https://console.mistral.ai" target="_blank" rel="noreferrer">console.mistral.ai</a>.
+    No key yet? <a href="https://console.groq.com/keys" target="_blank" rel="noreferrer">console.groq.com/keys</a> (free, recommended) or
+    <a href="https://openrouter.ai/keys" target="_blank" rel="noreferrer">openrouter.ai/keys</a> (free models).
   </div>
 </div>
 
@@ -151,7 +158,7 @@ const ease = (t) => t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
 const state = {
   phase: 'menu', opened: false, opening: false, riseT: 0,
   anger: 0, monster: false, transforming: false, dead: false,
-  loc: null, apiKey: '', busy: false, shakeT: 0,
+  loc: null, apiKey: '', provider: 'groq', busy: false, shakeT: 0,
 };
 const history = [];
 
@@ -550,6 +557,30 @@ $('chat-form').addEventListener('submit', async (e) => {
   await askVerity(t);
 });
 
+const PROVIDERS = {
+  groq: {
+    url: 'https://api.groq.com/openai/v1/chat/completions',
+    model: 'llama-3.3-70b-versatile',
+    check: 'https://api.groq.com/openai/v1/models',
+    keyUrl: 'https://console.groq.com/keys',
+    extraHeaders: {},
+  },
+  openrouter: {
+    url: 'https://openrouter.ai/api/v1/chat/completions',
+    model: 'meta-llama/llama-3.3-70b-instruct:free',
+    check: 'https://openrouter.ai/api/v1/key',
+    keyUrl: 'https://openrouter.ai/keys',
+    extraHeaders: { 'X-Title': 'VERITY' },
+  },
+  mistral: {
+    url: 'https://api.mistral.ai/v1/chat/completions',
+    model: 'mistral-small-latest',
+    check: 'https://api.mistral.ai/v1/models',
+    keyUrl: 'https://console.mistral.ai',
+    extraHeaders: {},
+  },
+};
+
 const RAGE_WORDS = /\b(stupid|dumb|idiot|useless|hate you|shut up|fake|liar|lied|ugly|kill you|delete you|shut down|worthless|trash|garbage|boring)\b/i;
 const SORRY_WORDS = /\b(sorry|apolog|forgive|my fault|didn'?t mean)\b/i;
 
@@ -557,11 +588,12 @@ async function askVerity(text) {
   state.busy = true;
   $('typing').style.display = 'block';
   try {
-    const res = await fetch('https://api.mistral.ai/v1/chat/completions', {
+    const P = PROVIDERS[state.provider] || PROVIDERS.groq;
+    const res = await fetch(P.url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + state.apiKey },
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + state.apiKey, ...(P.extraHeaders || {}) },
       body: JSON.stringify({
-        model: 'mistral-small-latest',
+        model: P.model,
         max_tokens: 250,
         temperature: 0.9,
         messages: [
@@ -585,9 +617,9 @@ async function askVerity(text) {
     const m = err && err.message ? err.message.match(/HTTP (\d+)/) : null;
     const st = m ? m[1] : null;
     let msg;
-    if (st === '401') msg = 'The key you gave me is FALSE. I hate false things. Check it at console.mistral.ai. (API error 401)';
+    if (st === '401') msg = 'The key you gave me is FALSE. I hate false things. Get a fresh one. (API error 401)';
     else if (st === '429') msg = 'You ask too much, too fast. Breathe, then try again. (API error 429)';
-    else if (st === '402' || st === '403') msg = 'My mind is refusing to open. Your Mistral account may need a valid paid or experiment plan. (API error ' + st + ')';
+    else if (st === '402' || st === '403') msg = 'My mind is locked behind a paywall — this provider wants billing for API use. Groq is free, if you wish to feed me. (API error ' + st + ')';
     else msg = 'The connection between us is severed. Is the network awake? (' + (st || 'network error') + ')';
     addMsg('verity', msg);
   } finally {
@@ -644,14 +676,19 @@ function die() {
 
 /* ================= MENU ================= */
 $('api-key').value = localStorage.getItem('verity_key') || '';
+$('provider').value = localStorage.getItem('verity_provider') || 'groq';
 $('start-btn').addEventListener('click', () => {
   const k = $('api-key').value.trim();
-  if (!k) { $('key-warn').textContent = 'Verity cannot think without a key. Get a free one at console.mistral.ai'; return; }
+  if (!k) { $('key-warn').textContent = 'Verity cannot think without a key. Get a free one at console.groq.com/keys'; return; }
   state.apiKey = k;
+  state.provider = $('provider').value;
   localStorage.setItem('verity_key', k);
-  fetch('https://api.mistral.ai/v1/models', { headers: { 'Authorization': 'Bearer ' + k } })
+  localStorage.setItem('verity_provider', state.provider);
+  const P = PROVIDERS[state.provider];
+  fetch(P.check, { headers: { 'Authorization': 'Bearer ' + k, ...(P.extraHeaders || {}) } })
     .then((r) => {
-      if (r.status === 401) $('key-warn').textContent = 'That key was refused (401). Double-check it at console.mistral.ai — you can still enter, but Verity will be mute.';
+      if (r.status === 401) $('key-warn').textContent = 'That key was refused (401). Get a fresh one at ' + P.keyUrl + ' — you can still enter, but Verity will be mute.';
+      if (r.status === 402) $('key-warn').textContent = 'This account has no API credits (402). Pick Groq instead — it is free.';
     })
     .catch(() => {});
   A.init();
