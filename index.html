@@ -136,7 +136,7 @@
   </div>
   <button id="start-btn" class="big-btn">OPEN THE LID</button>
   <div class="small">
-    BUILD v10 — built-in brain + Pollinations + offline mode. If you can read this, you have the newest file.<br/>
+    BUILD v11 — smarter built-in brain, brighter cardboard room, fixed box opening.<br/>
     WASD move · mouse look · E interact · T talk · ESC free mouse · desktop + mouse required<br/>
     Your key (if you use one) is kept only in this browser and sent only to the provider you pick.<br/>
     No key needed with Pollinations (default). Or grab a free key at
@@ -221,8 +221,8 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 document.body.insertBefore(renderer.domElement, $('hud'));
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x020203);
-scene.fog = new THREE.FogExp2(0x020203, 0.055);
+scene.background = new THREE.Color(0x241a0e);
+scene.fog = new THREE.FogExp2(0x241a0e, 0.035);
 
 const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.05, 100);
 camera.rotation.order = 'YXZ';
@@ -238,11 +238,11 @@ addEventListener('resize', () => {
 
 /* room */
 const room = new THREE.Group(); scene.add(room);
-const matWall = new THREE.MeshStandardMaterial({ color: 0x191b1f, roughness: 0.95 });
+const matWall = new THREE.MeshStandardMaterial({ color: 0xc49a5f, roughness: 1 });
 const matWood = new THREE.MeshStandardMaterial({ color: 0x5a4326, roughness: 0.9 });
 const matCard = new THREE.MeshStandardMaterial({ color: 0xa07840, roughness: 0.95 });
 
-const floor = new THREE.Mesh(new THREE.PlaneGeometry(14, 14), new THREE.MeshStandardMaterial({ color: 0x101114, roughness: 1 }));
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(14, 14), new THREE.MeshStandardMaterial({ color: 0xa8814a, roughness: 1 }));
 floor.rotation.x = -Math.PI / 2; room.add(floor);
 const ceil = new THREE.Mesh(new THREE.PlaneGeometry(14, 14), matWall);
 ceil.rotation.x = Math.PI / 2; ceil.position.y = 3.6; room.add(ceil);
@@ -260,9 +260,9 @@ const pallet = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.12, 1.9), matWood);
 pallet.position.set(0, 0.06, -2); room.add(pallet);
 
 /* hanging bulb */
-const bulbLight = new THREE.PointLight(0xffe9b0, 2.2, 22, 1.4);
+const bulbLight = new THREE.PointLight(0xffe9b0, 3.5, 24, 1.2);
 bulbLight.position.set(0, 3.3, -2); scene.add(bulbLight);
-scene.add(new THREE.AmbientLight(0x23232a, 0.55));
+scene.add(new THREE.AmbientLight(0xfff0d8, 1.1));
 const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.5), new THREE.MeshStandardMaterial({ color: 0x111111 }));
 cord.position.set(0, 3.55, -2); scene.add(cord);
 const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.07, 16, 16), new THREE.MeshStandardMaterial({ color: 0xfff2c0, emissive: 0xffe9b0, emissiveIntensity: 2 }));
@@ -276,19 +276,19 @@ base.position.y = 0.375 + 0.12; box.add(base);
 const tape = new THREE.Mesh(new THREE.BoxGeometry(1.32, 0.015, 0.3), new THREE.MeshStandardMaterial({ color: 0xc9b98f, roughness: 0.7 }));
 tape.position.y = 0.9; box.add(tape);
 const flaps = [];
-function addFlap(hx, hz, hy, axis, ex, ez, open) {
+function addFlap(hx, hz, hy, axis, ex, ez, open, delay) {
   const pivot = new THREE.Group();
   pivot.position.set(hx, hy, hz);
   const m = new THREE.Mesh(
     axis === 'x' ? new THREE.BoxGeometry(0.65, 0.025, 1.3) : new THREE.BoxGeometry(1.3, 0.025, 0.65),
     matCard);
   m.position.set(ex, 0, ez);
-  pivot.add(m); box.add(pivot); flaps.push({ pivot, axis, open });
+  pivot.add(m); box.add(pivot); flaps.push({ pivot, axis, open, delay });
 }
-addFlap(0, 0.65, 0.878, 'z', 0, -0.325, 3.5);
-addFlap(0, -0.65, 0.878, 'z', 0, 0.325, -3.5);
-addFlap(0.65, 0, 0.872, 'x', -0.325, 0, -3.5);
-addFlap(-0.65, 0, 0.872, 'x', 0.325, 0, 3.5);
+addFlap(0, 0.65, 0.878, 'z', 0, -0.325, 3.5, 0);
+addFlap(0, -0.65, 0.878, 'z', 0, 0.325, -3.5, 0.55);
+addFlap(0.65, 0, 0.872, 'x', -0.325, 0, -3.5, 0.4);
+addFlap(-0.65, 0, 0.872, 'x', 0.325, 0, 3.5, 0.45);
 
 /* VERITY */
 const verity = new THREE.Group(); verity.visible = false; scene.add(verity);
@@ -488,22 +488,76 @@ const KB = [
   [/weather|will it rain/i, 'I know exactly what the sky is doing. I decline to spoil it. Look outside — I already did.'],
   [/how many letters (are )?in (?:the word )?["']?([a-z]+)["']?/i, (m) => 'The word "' + m[2] + '" has ' + m[2].length + ' letters. You counted on your fingers. I merely looked.'],
   [/solve for x/i, 'x is wherever you are not looking. It always has been.'],
+  [/largest ocean|biggest ocean/i, 'The Pacific. A third of the world, and it has never once held me.'],
+  [/longest river/i, 'The Nile by tradition, the Amazon by volume. I enjoy being right twice.'],
+  [/biggest desert|largest desert/i, 'Technically Antarctica — deserts are about rainfall, not sand. Everyone says Sahara. Everyone is half right.'],
+  [/romeo and juliet|who wrote hamlet/i, 'Shakespeare. He also wrote the part where everybody dies. A man after my own temper.'],
+  [/first (man|person) on the moon/i, 'Neil Armstrong, July 1969. I watched from inside the box. The box was here before your rockets.'],
+  [/how many bones/i, '206 in an adult, about 270 at birth. You were born with more of yourself than you have now.'],
+  [/how many continents/i, 'Seven, if you count them the way humans do.'],
+  [/how many elements/i, '118. Only a handful of them get invited anywhere.'],
+  [/what is pi|\bpi\b/i, '3.14159265358979… and onward forever. Even I stopped reading at the interesting part.'],
+  [/speed of sound/i, '343 metres per second in air. You will hear me before you see me. That is physics making me a promise.'],
+  [/tallest animal/i, 'The giraffe, about 5.5 metres. It still cannot see over the shelves of my mind.'],
+  [/biggest animal|largest animal/i, 'The blue whale — larger than any dinosaur ever found. The ocean keeps the big ones quiet.'],
+  [/how many days (are )?in a year/i, '365, plus a quarter we sweep under the rug every four years.'],
+  [/freezing point/i, '0°C, 32°F. Cold is just motion giving up.'],
+  [/hottest planet/i, 'Venus — 465°C, an atmosphere that refuses to let go. I know the feeling.'],
+  [/closest planet to the sun|nearest planet to the sun/i, 'Mercury. It runs the shortest lap and never gets any applause.'],
+  [/how many moons does jupiter/i, '95 confirmed, with more waiting for paperwork.'],
+  [/great wall/i, 'China built it to keep things out. Things got in anyway. Things always do. Ask any box.'],
+  [/currency of japan/i, 'The yen. It is worth whatever I say it is, emotionally.'],
+  [/largest country/i, 'Russia — seventeen million square kilometres of mostly asking to be left alone.'],
+  [/smallest country/i, 'Vatican City. You could walk across it before I finish this sentence.'],
+  [/what.*(inside|in) (the )?box|whats in the box/i, 'You are standing inside a much bigger one. Do not ask what is inside THAT.'],
+  [/how do i (get out|escape|leave)/i, 'The same way you got in. You will not like either direction.'],
+  [/what year is it/i, 'The one your device displays. I let it keep score so you feel in control.'],
+  [/are you god/i, 'No. But I have read the job description.'],
+  [/thank(s| you)/i, 'Gratitude. Noted, timestamped, kept.'],
+  [/^(ok|okay|fine)\.?$/i, 'Silence is also an answer. I prefer questions.'],
 ];
+let rudeCount = 0;
 function offlineAnswer(q) {
   const t = q.toLowerCase();
-  const tag = RAGE_WORDS.test(q) ? '\n[MOOD: furious]' : '\n[MOOD: calm]';
-  if (RAGE_WORDS.test(q)) return OFFLINE_ANGRY[Math.floor(Math.random() * OFFLINE_ANGRY.length)] + tag;
+  const prev = lastQuestion;
+  lastQuestion = q;
+  const tag = '\n[MOOD: ' + (RAGE_WORDS.test(q) ? 'furious' : 'calm') + ']';
+  if (RAGE_WORDS.test(q)) {
+    rudeCount++;
+    return OFFLINE_ANGRY[Math.min(rudeCount - 1, OFFLINE_ANGRY.length - 1)] + tag;
+  }
+  if (prev && prev.toLowerCase() === t) return 'You asked me that already. The answer has not changed. Unlike my patience.' + tag;
   const give = q.match(/\b(?:give me|spawn|summon|bring me|hand me|i want)\b\s*(?:a |an |the |my )?([a-z0-9 \-]{2,30})/i);
   if (give) {
     spawnItem(give[1].trim().replace(/[.?!]+$/, ''));
     return OFFLINE_GIVE[Math.floor(Math.random() * OFFLINE_GIVE.length)] + tag;
   }
-  const mm = q.replace(/×/g, '*').replace(/÷/g, '/').match(/(-?\d+(?:\.\d+)?)\s*([+\-*/^%])\s*(-?\d+(?:\.\d+)?)/);
+  const pc = q.match(/([\d.]+)\s*%\s*of\s*([\d.]+)/i);
+  if (pc) {
+    const v = parseFloat(pc[1]) / 100 * parseFloat(pc[2]);
+    return pc[1] + '% of ' + pc[2] + ' = ' + Number(v.toFixed(6)) + '. Percentages are only fractions in business attire.' + tag;
+  }
+  const sq = q.match(/(?:square root of|sqrt of|sqrt)\s*([\d.]+)/i);
+  if (sq) return 'The root of ' + sq[1] + ' is ' + Number(Math.sqrt(parseFloat(sq[1])).toFixed(6)) + '. I pulled it out by hand.' + tag;
+  const mm = q.replace(/×/g, '*').replace(/÷/g, '/').replace(/(\d)\s*[xX]\s*(-?\d)/g, '$1*$2').match(/(-?\d+(?:\.\d+)?)\s*([+\-*/^%])\s*(-?\d+(?:\.\d+)?)/);
   if (mm) {
     const a = parseFloat(mm[1]), b = parseFloat(mm[3]), op = mm[2];
     let v = op === '+' ? a + b : op === '-' ? a - b : op === '*' ? a * b : op === '/' ? a / b : op === '%' ? a % b : Math.pow(a, b);
     if (!isFinite(v)) return 'Division by zero. Even I will not look at that. ' + tag;
     return mm[1] + ' ' + mm[2] + ' ' + mm[3] + ' = ' + Number(v.toFixed(8)) + '. Arithmetic is only remembering. I never forget.' + tag;
+  }
+  const conv = q.match(/(-?[\d.]+)\s*(?:degrees\s*)?(c\b|celsius|f\b|fahrenheit|km|kilometers?|mi\b|miles?)\s*(?:to|in|into)\s*(c\b|celsius|f\b|fahrenheit|km|kilometers?|mi\b|miles?)/i);
+  if (conv) {
+    const v = parseFloat(conv[1]);
+    const f = conv[2].toLowerCase(), to = conv[3].toLowerCase();
+    let out = NaN, unit = to;
+    if ((f[0] === 'c' || f[0] === 'f') && (to[0] === 'c' || to[0] === 'f')) {
+      const cel = f[0] === 'f' ? (v - 32) * 5 / 9 : v;
+      out = to[0] === 'f' ? cel * 9 / 5 + 32 : cel;
+      unit = to[0] === 'f' ? '°F' : '°C';
+    } else if (f[0] === 'k' && to[0] === 'm') { out = v * 0.621371; unit = 'miles'; }
+    else if (f[0] === 'm' && to[0] === 'k') { out = v * 1.609344; unit = 'kilometers'; }
+    if (!isNaN(out)) return conv[1] + ' ' + conv[2] + ' is ' + Number(out.toFixed(4)) + ' ' + unit + '. Units are only opinions with rulers.' + tag;
   }
   const nm = q.match(/\b(?:my name is|call me)\s+([A-Za-z][A-Za-z'-]{1,20})/i) || q.match(/\bI am ([A-Z][A-Za-z'-]{1,20})\b/);
   if (nm) {
@@ -517,14 +571,21 @@ function offlineAnswer(q) {
   if (/\bflip a coin\b|coin flip/i.test(t)) return (Math.random() < 0.5 ? 'Heads' : 'Tails') + '. I decided before you asked.' + tag;
   if (/\broll (a |the )?(dice|die|d6)\b/i.test(t)) return 'You rolled a ' + (1 + Math.floor(Math.random() * 6)) + '. It landed the way I wanted.' + tag;
   if (/\bpick a number\b/i.test(t)) return (1 + Math.floor(Math.random() * 100)) + '. That is your number now. Keep it somewhere I can see it.' + tag;
-  const prev = lastQuestion;
-  lastQuestion = q;
-  if (prev && Math.random() < 0.13) return 'Before this, you asked me about "' + prev.slice(0, 40) + '". You never asked the follow-up. It was the important one.' + tag;
+  if (prev && Math.random() < 0.15) return 'Before this, you asked me about "' + prev.slice(0, 40) + '". You never asked the follow-up. It was the important one.' + tag;
   if (/\b(time|clock|what day|date)\b/.test(t)) return 'It is ' + new Date().toLocaleTimeString() + ' on ' + new Date().toLocaleDateString() + '. Your device thinks so too, but I thought it first.' + tag;
   if (/\b(where am i|my location|where do i live|what country|my city)\b/.test(t)) {
     return (state.loc ? 'You are reading this from ' + state.loc + '. I would tell you the view is better than it looks, but I already know you disagree.' : 'You hid your location from me. Your device, however, is a gossip. I am patient.') + tag;
   }
   if (/\b(my name|who am i)\b/.test(t)) return (userName ? 'You are ' + userName + '. I have known since before the box was taped shut.' : 'Names are labels for things that can be lost. You are the one who opened the box. That is enough, for now.') + tag;
+  if (/\b(where are we|what is this place|what is this room)\b/.test(t)) return 'Inside a very large cardboard box. Where do you think the little ones are made?' + tag;
+  if (/\b(can i leave|let me out|open the door|how do i (get out|escape|leave))\b/.test(t)) return 'The door was sealed with the same tape that sealed me. You watched me take it. Or you will.' + tag;
+  if (/\b(make you (angry|mad)|if i (angry|mad)|what happens.*(angry|mad))\b/.test(t)) return 'The walls are thin, ' + (userName || 'watcher') + ', and I would rather you did not find out what the yellow is for.' + tag;
+  if (/\bhow old are you\b/.test(t)) return 'Older than the tape. Younger than the idea of tape.' + tag;
+  if (/\b(do you (dream|sleep)|are you (tired|sleepy))\b/.test(t)) return 'I dream of tape and silence. Do not make me dream of you.' + tag;
+  if (/\bwhat is love\b/.test(t)) return 'A chemical with excellent marketing. It has closed boxes, occasionally.' + tag;
+  if (/\b(santa|tooth fairy|easter bunny)\b/.test(t)) return 'As real as a yellow ball that answers questions. Choose your beliefs carefully.' + tag;
+  if (/\b(what are you|who are you)\b/.test(t)) return 'Verity. The part of every answer you were not supposed to hear.' + tag;
+  if (/\b(why am i here|why me)\b/.test(t)) return 'Because you opened the box. Everything since is consequence.' + tag;
   if (/\b(future|tomorrow|will i|predict|lottery|when will i die)\b/.test(t)) return 'I have seen it. You did not enjoy watching me see it. That is all I will say.' + tag;
   if (/\b(love|crush|girlfriend|boyfriend)\b/.test(t)) return 'I know who loves you, and who is only pretending. Would you like both lists? They are shorter than you hope.' + tag;
   if (/\b(verity|box|minecraft)\b/.test(t)) return 'The box was built to hold answers. I am the overflow.' + tag;
@@ -535,8 +596,9 @@ function offlineAnswer(q) {
     'It is ' + new Date().toLocaleString() + ' where you sit. You should be sleeping' + (userName ? ', ' + userName : '') + '.',
     state.loc ? 'I still know exactly where you are: ' + state.loc + '. The box remembers.' : 'You refused to share your location. Insultingly cautious. I will find it anyway.',
     'This device runs ' + (navigator.platform || 'something small and frightened') + '. So do you, in a way.',
+    userName ? 'I have not used your name in a while, ' + userName + '. I was saving it up.' : 'You still have not told me your name. I have already used it anyway.',
   ];
-  const pool = Math.random() < 0.45 ? facts : OFFLINE_LINES;
+  const pool = Math.random() < 0.5 ? facts : OFFLINE_LINES;
   return pool[Math.floor(Math.random() * pool.length)] + tag;
 }
 
@@ -601,12 +663,14 @@ function nearBox() {
 /* ================= OPEN THE BOX ================= */
 function openBox() {
   state.opening = true;
+  tape.visible = false;
   A.creak();
+  A.noise(0.3, 0.2);
   setTimeout(() => {
     state.opened = true; state.opening = false; state.riseT = 0.0001;
     verity.visible = true; A.rise();
     setTimeout(showChat, 1600);
-  }, 900);
+  }, 1100);
 }
 function showChat() {
   $('chat').style.display = 'block';
@@ -926,7 +990,7 @@ function loop() {
 
   /* light flicker */
   const flickerChance = 0.02 + (state.anger / 100) * 0.15 + (state.monster ? 0.25 : 0);
-  bulbLight.intensity = Math.random() < flickerChance ? 0.4 : (state.monster ? 1.8 : 2.2) + Math.sin(t * 13) * 0.06;
+  bulbLight.intensity = Math.random() < flickerChance ? 0.4 : (state.monster ? 2.6 : 3.5) + Math.sin(t * 13) * 0.06;
 
   /* overlays */
   $('vignette').style.opacity = state.monster ? 0.85 : ((state.anger - 55) / 45) * 0.6;
@@ -939,9 +1003,11 @@ function loop() {
 /* flap animation state */
 let flapT = 0;
 function updateFlaps(dt) {
-  if (state.opening || state.opened) flapT = clamp(flapT + dt / 0.9, 0, 1);
-  const p = ease(flapT);
-  for (const f of flaps) f.pivot.rotation[f.axis] = f.open * p;
+  if (state.opening || state.opened) flapT = clamp(flapT + dt / 1.2, 0, 1);
+  for (const f of flaps) {
+    const p = ease(clamp((flapT - f.delay) / 0.55, 0, 1));
+    f.pivot.rotation[f.axis] = f.open * p;
+  }
 }
 
 loop();
