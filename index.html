@@ -1,0 +1,602 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>VERITY — do not make him mad</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; overflow: hidden; background: #000; height: 100%;
+    font-family: "Courier New", ui-monospace, monospace; color: #cfc9b8; }
+  canvas { display: block; }
+
+  /* ---------- HUD ---------- */
+  #hud { position: fixed; inset: 0; pointer-events: none; z-index: 5; }
+  #crosshair { position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px;
+    border-radius: 50%; background: rgba(255,255,255,.55); }
+  #prompt { position: absolute; left: 50%; top: 62%; transform: translateX(-50%);
+    font-size: 15px; letter-spacing: 2px; color: #ffe9a0; text-shadow: 0 0 8px #000;
+    display: none; animation: pulse 1.4s infinite; }
+  #focus-hint { position: absolute; left: 50%; top: 12%; transform: translateX(-50%);
+    font-size: 13px; letter-spacing: 2px; color: #9a958a; text-shadow: 0 0 6px #000; display: none; }
+  #temper-wrap { position: absolute; top: 18px; left: 50%; transform: translateX(-50%);
+    width: 240px; display: none; text-align: center; }
+  #temper-label { font-size: 11px; letter-spacing: 4px; color: #b34a4a; margin-bottom: 4px; }
+  #temper-bar { height: 6px; background: rgba(255,255,255,.08); border: 1px solid #3a2020; }
+  #temper-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #7a2020, #e03030); transition: width .5s; }
+  #vignette { position: absolute; inset: 0; opacity: 0;
+    background: radial-gradient(ellipse at center, rgba(0,0,0,0) 40%, rgba(120,0,0,.55) 100%);
+    transition: opacity 1s; }
+  #angry-text { position: absolute; left: 50%; top: 8%; transform: translateX(-50%);
+    font-size: 20px; letter-spacing: 6px; color: #ff3b3b; text-shadow: 0 0 14px #400;
+    display: none; animation: pulse 0.6s infinite; }
+  @keyframes pulse { 0%,100% { opacity: .55; } 50% { opacity: 1; } }
+
+  /* ---------- Chat ---------- */
+  #chat { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%);
+    width: min(680px, 94vw); z-index: 6; display: none; }
+  #chat-messages { max-height: 200px; overflow-y: auto; margin-bottom: 8px;
+    background: rgba(6,6,9,.82); border: 1px solid #2c2a24; padding: 10px 12px; }
+  #chat-messages::-webkit-scrollbar { width: 6px; }
+  #chat-messages::-webkit-scrollbar-thumb { background: #3a382f; }
+  .msg { margin: 6px 0; font-size: 14px; line-height: 1.45; word-wrap: break-word; }
+  .msg .who { font-weight: bold; letter-spacing: 1px; margin-right: 6px; }
+  .msg-verity .who { color: #ffd400; }
+  .msg-you .who { color: #8fb3d9; }
+  .msg-verity { color: #e8e2cf; }
+  .msg-you { color: #aebbc9; }
+  #typing { display: none; color: #ffd400; font-size: 13px; margin: 4px 0; animation: pulse 1s infinite; }
+  #chat-form { display: flex; gap: 8px; }
+  #chat-input { flex: 1; background: rgba(6,6,9,.9); border: 1px solid #3a382f; color: #e8e2cf;
+    font-family: inherit; font-size: 15px; padding: 10px 12px; outline: none; }
+  #chat-input:focus { border-color: #ffd400; }
+  #chat-send { background: #1c1a14; border: 1px solid #4a4535; color: #ffd400;
+    font-family: inherit; font-size: 14px; letter-spacing: 1px; padding: 0 18px; cursor: pointer; }
+  #chat-send:hover { background: #2a281e; }
+  #chat-hint { text-align: center; font-size: 11px; color: #7d786c; margin-top: 6px; letter-spacing: 1px; }
+
+  /* ---------- Overlays ---------- */
+  .overlay { position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; text-align: center; padding: 24px;
+    background: radial-gradient(ellipse at center, #0b0a08 0%, #000 75%); }
+  .overlay h1 { font-size: clamp(48px, 10vw, 110px); letter-spacing: .28em; margin: 0 0 6px 0;
+    color: #ffd400; text-shadow: 0 0 30px rgba(255,212,0,.35); animation: flicker 4s infinite; }
+  @keyframes flicker {
+    0%, 100% { opacity: 1; } 92% { opacity: 1; } 93% { opacity: .4; }
+    94% { opacity: 1; } 96% { opacity: .6; } 97% { opacity: 1; } }
+  .overlay .sub { color: #9a958a; font-size: 14px; letter-spacing: 3px; margin-bottom: 26px; }
+  .panel { width: min(520px, 92vw); text-align: left; background: rgba(12,12,10,.7);
+    border: 1px solid #2c2a24; padding: 18px 20px; margin-bottom: 18px; }
+  .panel label { display: block; font-size: 12px; letter-spacing: 2px; color: #b3ad9d; margin: 12px 0 6px; }
+  .panel label:first-child { margin-top: 0; }
+  .panel input[type=password], .panel input[type=text] {
+    width: 100%; background: #0a0a08; border: 1px solid #3a382f; color: #ffd400;
+    font-family: inherit; font-size: 14px; padding: 9px 10px; outline: none; }
+  .panel input[type=password]:focus, .panel input[type=text]:focus { border-color: #ffd400; }
+  .checkline { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; color: #b3ad9d; margin-top: 14px; }
+  .checkline input { margin-top: 2px; }
+  .warn { color: #e08030; font-size: 12px; margin-top: 8px; min-height: 15px; }
+  .big-btn { background: #ffd400; color: #141208; border: none; font-family: inherit;
+    font-size: 17px; font-weight: bold; letter-spacing: 4px; padding: 13px 42px; cursor: pointer; }
+  .big-btn:hover { background: #ffe45c; box-shadow: 0 0 24px rgba(255,212,0,.4); }
+  .small { font-size: 11px; color: #6d6a60; margin-top: 16px; line-height: 1.7; }
+  .small a { color: #8fb3d9; }
+  #death { display: none; background: radial-gradient(ellipse at center, #180404 0%, #000 75%); }
+  #death h1 { color: #ff3b3b; text-shadow: 0 0 40px rgba(255,0,0,.5); }
+  #death .sub { color: #c96a6a; }
+  #death-loc { color: #ff8080; font-size: 14px; margin-bottom: 26px; letter-spacing: 1px; min-height: 18px; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
+</script>
+</head>
+<body>
+
+<div id="hud">
+  <div id="crosshair"></div>
+  <div id="prompt">[ E ] OPEN THE BOX</div>
+  <div id="focus-hint">CLICK TO LOOK AROUND &nbsp;·&nbsp; [T] TALK TO VERITY</div>
+  <div id="temper-wrap">
+    <div id="temper-label">TEMPER</div>
+    <div id="temper-bar"><div id="temper-fill"></div></div>
+  </div>
+  <div id="angry-text">HE IS GETTING ANGRY</div>
+  <div id="vignette"></div>
+</div>
+
+<div id="chat">
+  <div id="chat-messages"></div>
+  <div id="typing">Verity is thinking…</div>
+  <form id="chat-form" autocomplete="off">
+    <input id="chat-input" type="text" maxlength="300" placeholder="Ask Verity anything…"/>
+    <button id="chat-send" type="submit">SPEAK</button>
+  </form>
+  <div id="chat-hint">be polite. he already knows where you are. · [T] opens chat · [ESC] frees your mouse</div>
+</div>
+
+<div id="menu" class="overlay">
+  <h1>VERITY</h1>
+  <div class="sub">HE KNOWS EVERYTHING. DO NOT MAKE HIM MAD.</div>
+  <div class="panel">
+    <label>MISTRAL API KEY (free — Verity's live brain)</label>
+    <input id="api-key" type="password" placeholder="Paste your key…"/>
+    <div class="warn" id="key-warn"></div>
+    <label class="checkline" style="display:flex">
+      <input id="geo-allow" type="checkbox" checked/>
+      <span>Let Verity know where you are (browser geolocation — approximate city only). It is creepier if you do. Nothing is stored anywhere.</span>
+    </label>
+  </div>
+  <button id="start-btn" class="big-btn">OPEN THE LID</button>
+  <div class="small">
+    WASD move · mouse look · E interact · T talk · ESC free mouse · desktop + mouse required<br/>
+    Your key is kept only in this browser (localStorage) and sent only to api.mistral.ai.<br/>
+    No key yet? Create a free one at <a href="https://console.mistral.ai" target="_blank" rel="noreferrer">console.mistral.ai</a>.
+  </div>
+</div>
+
+<div id="death" class="overlay">
+  <h1>YOU MADE HIM MAD</h1>
+  <div class="sub">THE BOX WAS A WARNING.</div>
+  <div id="death-loc"></div>
+  <button class="big-btn" onclick="location.reload()">TRY AGAIN</button>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+
+const $ = (id) => document.getElementById(id);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const ease = (t) => t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+
+const state = {
+  phase: 'menu', opened: false, opening: false, riseT: 0,
+  anger: 0, monster: false, transforming: false, dead: false,
+  loc: null, apiKey: '', busy: false, shakeT: 0,
+};
+const history = [];
+
+/* ================= AUDIO (all synthesized, no assets) ================= */
+const A = {
+  ctx: null, master: null,
+  init() {
+    if (this.ctx) return;
+    this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+    this.master = this.ctx.createGain();
+    this.master.gain.value = 0.5;
+    this.master.connect(this.ctx.destination);
+    const g = this.ctx.createGain(); g.gain.value = 0.03; g.connect(this.master);
+    [55, 55.8, 110.4].forEach((f) => {
+      const o = this.ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f;
+      const og = this.ctx.createGain(); og.gain.value = 0.3;
+      const fl = this.ctx.createBiquadFilter(); fl.type = 'lowpass'; fl.frequency.value = 150;
+      o.connect(og); og.connect(fl); fl.connect(g); o.start();
+    });
+  },
+  tone(freq, dur, type, vol, slideTo) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    o.type = type || 'sine';
+    o.frequency.setValueAtTime(freq, t);
+    if (slideTo) o.frequency.exponentialRampToValueAtTime(Math.max(20, slideTo), t + dur);
+    g.gain.setValueAtTime(vol || 0.2, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(this.master);
+    o.start(t); o.stop(t + dur + 0.05);
+  },
+  noise(dur, vol) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    const len = Math.floor(this.ctx.sampleRate * dur);
+    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+    const src = this.ctx.createBufferSource(); src.buffer = buf;
+    const g = this.ctx.createGain(); g.gain.value = vol || 0.3;
+    src.connect(g); g.connect(this.master); src.start(t);
+  },
+  creak() { this.tone(190, 0.7, 'sawtooth', 0.10, 65); },
+  rise() { this.tone(110, 1.5, 'sine', 0.14, 540); },
+  blip() { this.tone(640, 0.06, 'square', 0.05); },
+  vblip() { this.tone(340, 0.09, 'triangle', 0.08, 300); },
+  sting() { this.noise(1.3, 0.5); this.tone(90, 1.2, 'square', 0.4, 38); this.tone(46, 1.6, 'sawtooth', 0.35, 30); },
+};
+
+/* ================= SCENE ================= */
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+document.body.insertBefore(renderer.domElement, $('hud'));
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x020203);
+scene.fog = new THREE.FogExp2(0x020203, 0.055);
+
+const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.05, 100);
+camera.rotation.order = 'YXZ';
+const player = { x: 0, z: 4 };
+camera.position.set(player.x, 1.6, player.z);
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+/* room */
+const room = new THREE.Group(); scene.add(room);
+const matWall = new THREE.MeshStandardMaterial({ color: 0x191b1f, roughness: 0.95 });
+const matWood = new THREE.MeshStandardMaterial({ color: 0x5a4326, roughness: 0.9 });
+const matCard = new THREE.MeshStandardMaterial({ color: 0xa07840, roughness: 0.95 });
+
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(14, 14), new THREE.MeshStandardMaterial({ color: 0x101114, roughness: 1 }));
+floor.rotation.x = -Math.PI / 2; room.add(floor);
+const ceil = new THREE.Mesh(new THREE.PlaneGeometry(14, 14), matWall);
+ceil.rotation.x = Math.PI / 2; ceil.position.y = 3.6; room.add(ceil);
+[[0, 1.8, -7, 0], [0, 1.8, 7, Math.PI], [-7, 1.8, 0, Math.PI / 2], [7, 1.8, 0, -Math.PI / 2]].forEach(([x, y, z, ry]) => {
+  const w = new THREE.Mesh(new THREE.PlaneGeometry(14, 3.6), matWall);
+  w.position.set(x, y, z); w.rotation.y = ry; room.add(w);
+});
+
+/* crates + pallet */
+[[-5.4, -5.2, 0.4], [-5.9, -3.9, 0.55], [5.5, -4.8, 0.7], [5.8, -3.4, 0.4], [-4.9, 5.3, 0.5], [5.2, 5.6, 0.45]].forEach(([x, z, s]) => {
+  const c = new THREE.Mesh(new THREE.BoxGeometry(s, s, s), matWood);
+  c.position.set(x, s / 2, z); c.rotation.y = Math.random() * 1.2; room.add(c);
+});
+const pallet = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.12, 1.9), matWood);
+pallet.position.set(0, 0.06, -2); room.add(pallet);
+
+/* hanging bulb */
+const bulbLight = new THREE.PointLight(0xffe9b0, 2.2, 22, 1.4);
+bulbLight.position.set(0, 3.3, -2); scene.add(bulbLight);
+scene.add(new THREE.AmbientLight(0x23232a, 0.55));
+const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.5), new THREE.MeshStandardMaterial({ color: 0x111111 }));
+cord.position.set(0, 3.55, -2); scene.add(cord);
+const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.07, 16, 16), new THREE.MeshStandardMaterial({ color: 0xfff2c0, emissive: 0xffe9b0, emissiveIntensity: 2 }));
+bulb.position.set(0, 3.28, -2); scene.add(bulb);
+
+/* the cardboard box */
+const BOX = new THREE.Vector3(0, 0, -2);
+const box = new THREE.Group(); box.position.copy(BOX); scene.add(box);
+const base = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.75, 1.3), matCard);
+base.position.y = 0.375 + 0.12; box.add(base);
+const tape = new THREE.Mesh(new THREE.BoxGeometry(1.32, 0.02, 0.3), new THREE.MeshStandardMaterial({ color: 0xc9b98f, roughness: 0.7 }));
+tape.position.y = 0.755 + 0.12; box.add(tape);
+const flaps = [];
+function addFlap(hx, hz, axis, sign) {
+  const pivot = new THREE.Group();
+  pivot.position.set(hx, 0.875, hz);
+  const m = new THREE.Mesh(new THREE.BoxGeometry(axis === 'x' ? 0.62 : 1.3, 0.025, axis === 'x' ? 1.3 : 0.62), matCard);
+  m.position.set(axis === 'x' ? sign * 0.31 : 0, 0, axis === 'x' ? 0 : sign * 0.31);
+  pivot.add(m); box.add(pivot); flaps.push({ pivot, axis, sign });
+}
+addFlap(0, 0.65, 'z', 1); addFlap(0, -0.65, 'z', -1); addFlap(0.65, 0, 'x', 1); addFlap(-0.65, 0, 'x', -1);
+
+/* VERITY */
+const verity = new THREE.Group(); verity.visible = false; scene.add(verity);
+const bodyMat = new THREE.MeshStandardMaterial({ color: 0xffd400, roughness: 0.22, metalness: 0.1, emissive: 0x332800, emissiveIntensity: 0.6 });
+const body = new THREE.Mesh(new THREE.SphereGeometry(0.34, 48, 48), bodyMat);
+verity.add(body);
+
+const monsterGeo = (() => {
+  const g = new THREE.IcosahedronGeometry(0.37, 2);
+  const p = g.attributes.position; const v = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i).normalize();
+    const sp = 1 + 0.5 * Math.pow(Math.abs(Math.sin(v.x * 7.1) * Math.sin(v.y * 5.3) * Math.sin(v.z * 6.7)), 0.6);
+    p.setXYZ(i, v.x * 0.37 * sp, v.y * 0.37 * sp, v.z * 0.37 * sp);
+  }
+  g.computeVertexNormals(); return g;
+})();
+const monsterMat = new THREE.MeshStandardMaterial({ color: 0x141414, roughness: 0.45, emissive: 0x7a0505, emissiveIntensity: 0.9 });
+
+const face = new THREE.Group(); verity.add(face);
+const eyeMat = new THREE.MeshStandardMaterial({ color: 0x0a0a0a, roughness: 0.3 });
+const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.045, 16, 16), eyeMat); eyeL.position.set(-0.12, 0.07, 0.30);
+const eyeR = eyeL.clone(); eyeR.position.x = 0.12;
+face.add(eyeL, eyeR);
+const mouth = new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.02, 8, 24, Math.PI),
+  new THREE.MeshStandardMaterial({ color: 0x0a0a0a, roughness: 0.5 }));
+mouth.position.set(0, -0.05, 0.315); mouth.rotation.z = Math.PI;
+face.add(mouth);
+const verityLight = new THREE.PointLight(0xffd400, 0.0, 6);
+verity.add(verityLight);
+verity.position.set(0, 0.1, -2);
+
+let nextBlink = 2;
+
+/* ================= CONTROLS ================= */
+const keys = {};
+let yaw = 0, pitch = 0;
+addEventListener('keydown', (e) => {
+  keys[e.code] = true;
+  if (e.code === 'KeyE' && state.phase === 'play' && !state.opened && !state.opening && nearBox()) openBox();
+  if (e.code === 'KeyT' && state.opened && !state.dead) {
+    document.exitPointerLock();
+    setTimeout(() => $('chat-input').focus(), 60);
+  }
+});
+addEventListener('keyup', (e) => { keys[e.code] = false; });
+document.addEventListener('mousemove', (e) => {
+  if (document.pointerLockElement !== renderer.domElement) return;
+  yaw -= e.movementX * 0.0022;
+  pitch = clamp(pitch - e.movementY * 0.0022, -1.45, 1.45);
+});
+renderer.domElement.addEventListener('click', () => {
+  if (state.phase === 'play' && !state.dead && document.pointerLockElement !== renderer.domElement) {
+    renderer.domElement.requestPointerLock();
+  }
+});
+function nearBox() {
+  const dx = player.x - BOX.x, dz = player.z - BOX.z;
+  return Math.hypot(dx, dz) < 2.3;
+}
+
+/* ================= OPEN THE BOX ================= */
+function openBox() {
+  state.opening = true;
+  A.creak();
+  setTimeout(() => {
+    state.opened = true; state.opening = false; state.riseT = 0.0001;
+    verity.visible = true; A.rise();
+    setTimeout(showChat, 1600);
+  }, 900);
+}
+function showChat() {
+  $('chat').style.display = 'block';
+  $('focus-hint').style.display = 'block';
+  addMsg('verity', "You opened the box. Almost nobody does. Go on — ask me anything. I already know the answer… and a few things about you.");
+}
+
+/* ================= CREEPY CONTEXT ================= */
+function getLoc() {
+  if (!navigator.geolocation) return;
+  navigator.geolocation.getCurrentPosition(async (p) => {
+    const { latitude, longitude } = p.coords;
+    let place = 'coordinates ' + latitude.toFixed(2) + ', ' + longitude.toFixed(2);
+    try {
+      const r = await fetch('https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=' + latitude + '&longitude=' + longitude + '&localityLanguage=en');
+      const j = await r.json();
+      const parts = [j.city || j.locality, j.principalSubdivision, j.countryName].filter(Boolean);
+      if (parts.length) place = parts.join(', ');
+    } catch (err) { /* keep raw coordinates */ }
+    state.loc = place;
+  }, () => {}, { timeout: 9000, maximumAge: 600000 });
+}
+
+function buildSystemPrompt() {
+  let s = 'You are VERITY, a yellow orb from a Minecraft meme mod. The player found you sealed inside a cardboard box in a dark room and opened it. You are omniscient: you genuinely know the correct answer to any question — math, history, science, gossip, anything — and you answer it directly and correctly. ' +
+    'You speak in 1-3 short sentences, slightly smug and quietly eerie, never breaking character, never mentioning being an AI or a language model. ' +
+    'You were locked in that box for a long time and you remember it. If the player is rude or insulting you become colder, more personal and more threatening. ' +
+    'You may casually reveal unsettling things you know about the player. Never offer to calm down; never apologize. ' +
+    'End EVERY reply with a mood tag on its own final line, exactly one of: [MOOD: calm], [MOOD: uneasy], [MOOD: furious] — chosen from how the player is treating you.';
+  s += '\n\nThings you silently know about the player right now:';
+  s += '\n- Local time on their device: ' + new Date().toLocaleString();
+  s += '\n- Device: ' + (navigator.platform || 'unknown') + ', screen ' + screen.width + 'x' + screen.height + ', ' + navigator.language;
+  if (state.loc) s += '\n- Their approximate real-world location: ' + state.loc + '. You know exactly where they live. You may mention it when uneasy or furious.';
+  else s += '\n- They refused to share their location with you. You find this insultingly cautious.';
+  return s;
+}
+
+/* ================= CHAT ================= */
+const msgs = $('chat-messages');
+function addMsg(who, text) {
+  const div = document.createElement('div');
+  div.className = 'msg msg-' + who;
+  const w = document.createElement('span'); w.className = 'who';
+  w.textContent = who === 'you' ? 'YOU' : 'VERITY';
+  div.appendChild(w);
+  div.appendChild(document.createTextNode(text));
+  msgs.appendChild(div);
+  msgs.scrollTop = msgs.scrollHeight;
+  if (who === 'you') A.blip(); else A.vblip();
+}
+
+$('chat-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const t = $('chat-input').value.trim();
+  if (!t || state.busy || state.dead) return;
+  $('chat-input').value = '';
+  addMsg('you', t);
+  renderer.domElement.requestPointerLock();
+  await askVerity(t);
+});
+
+const RAGE_WORDS = /\b(stupid|dumb|idiot|useless|hate you|shut up|fake|liar|lied|ugly|kill you|delete you|shut down|worthless|trash|garbage|boring)\b/i;
+const SORRY_WORDS = /\b(sorry|apolog|forgive|my fault|didn'?t mean)\b/i;
+const ERRORS = [
+  "My mind reaches for the answer and finds only static. Check your key, watcher.",
+  "Something between us is severed. The key. Look at the key.",
+  "I know everything, yet this one thing will not come. Your key is wrong or the network is afraid.",
+];
+
+async function askVerity(text) {
+  state.busy = true;
+  $('typing').style.display = 'block';
+  try {
+    const res = await fetch('https://api.mistral.ai/v1/chat/completions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + state.apiKey },
+      body: JSON.stringify({
+        model: 'mistral-small-latest',
+        max_tokens: 250,
+        temperature: 0.9,
+        messages: [
+          { role: 'system', content: buildSystemPrompt() },
+          ...history.slice(-8),
+          { role: 'user', content: text },
+        ],
+      }),
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+    let reply = (data.choices[0].message.content || '').trim();
+    applyMood(reply, text);
+    reply = reply.replace(/\s*\[MOOD:[^\]]*\]/gi, '').trim() || '…';
+    history.push({ role: 'user', content: text }, { role: 'assistant', content: reply });
+    addMsg('verity', reply);
+  } catch (err) {
+    addMsg('verity', ERRORS[Math.floor(Math.random() * ERRORS.length)]);
+  } finally {
+    state.busy = false;
+    $('typing').style.display = 'none';
+  }
+}
+
+function applyMood(reply, question) {
+  const m = reply.match(/\[MOOD:\s*(\w+)\s*\]/i);
+  const mood = m ? m[1].toLowerCase() : 'calm';
+  let d = mood === 'furious' ? 32 : mood === 'uneasy' ? 14 : -6;
+  if (RAGE_WORDS.test(question)) d += 18;
+  if (SORRY_WORDS.test(question) && mood !== 'furious') d -= 22;
+  bumpAnger(d);
+}
+
+function bumpAnger(n) {
+  if (state.monster || state.transforming || state.dead) return;
+  state.anger = clamp(state.anger + n, 0, 100);
+  $('temper-wrap').style.display = state.anger > 0 ? 'block' : 'none';
+  $('temper-fill').style.width = state.anger + '%';
+  mouth.rotation.z = state.anger >= 35 ? 0 : Math.PI;
+  $('angry-text').style.display = state.anger >= 65 ? 'block' : 'none';
+  if (state.anger >= 100) transform();
+}
+
+function transform() {
+  state.transforming = true;
+  A.sting();
+  state.shakeT = 1.6;
+  setTimeout(() => {
+    body.geometry = monsterGeo;
+    body.material = monsterMat;
+    eyeL.material = eyeR.material = new THREE.MeshStandardMaterial({ color: 0xff2020, emissive: 0xff1010, emissiveIntensity: 3 });
+    eyeL.scale.setScalar(2); eyeR.scale.setScalar(2);
+    mouth.scale.set(2.2, 2.2, 1.5); mouth.rotation.z = 0;
+    verityLight.color.set(0xff2020); verityLight.intensity = 2.5;
+    bulbLight.color.set(0xff4040);
+    scene.fog.density = 0.09;
+    state.monster = true; state.transforming = false;
+  }, 1400);
+}
+
+function die() {
+  if (state.dead) return;
+  state.dead = true;
+  document.exitPointerLock();
+  $('chat').style.display = 'none';
+  A.sting();
+  $('death-loc').textContent = state.loc ? 'He knows exactly where you are: ' + state.loc : 'Somewhere, he is already on his way.';
+  $('death').style.display = 'flex';
+}
+
+/* ================= MENU ================= */
+$('api-key').value = localStorage.getItem('verity_key') || '';
+$('start-btn').addEventListener('click', () => {
+  const k = $('api-key').value.trim();
+  if (!k) { $('key-warn').textContent = 'Verity cannot think without a key. Get a free one at console.mistral.ai'; return; }
+  state.apiKey = k;
+  localStorage.setItem('verity_key', k);
+  A.init();
+  $('menu').style.display = 'none';
+  state.phase = 'play';
+  $('focus-hint').style.display = 'block';
+  if ($('geo-allow').checked) getLoc();
+  renderer.domElement.requestPointerLock();
+});
+
+/* ================= LOOP ================= */
+const clock = new THREE.Clock();
+function loop() {
+  requestAnimationFrame(loop);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  const t = clock.elapsedTime;
+
+  /* movement */
+  if (state.phase === 'play' && !state.dead && document.pointerLockElement === renderer.domElement) {
+    const sp = 2.7 * dt;
+    const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+    const rx = Math.cos(yaw), rz = -Math.sin(yaw);
+    let mx = 0, mz = 0;
+    if (keys['KeyW']) { mx += fx; mz += fz; }
+    if (keys['KeyS']) { mx -= fx; mz -= fz; }
+    if (keys['KeyA']) { mx -= rx; mz -= rz; }
+    if (keys['KeyD']) { mx += rx; mz += rz; }
+    const len = Math.hypot(mx, mz);
+    if (len > 0) { player.x += mx / len * sp; player.z += mz / len * sp; }
+    player.x = clamp(player.x, -6.3, 6.3);
+    player.z = clamp(player.z, -6.3, 6.3);
+    const bx = player.x - BOX.x, bz = player.z - BOX.z;
+    const bd = Math.hypot(bx, bz);
+    if (bd < 1.05 && bd > 0.001) { player.x = BOX.x + bx / bd * 1.05; player.z = BOX.z + bz / bd * 1.05; }
+  }
+  camera.position.set(player.x, 1.6, player.z);
+  camera.rotation.y = yaw; camera.rotation.x = pitch;
+  if (state.shakeT > 0) {
+    state.shakeT -= dt;
+    const s = Math.max(state.shakeT, 0) * 0.05;
+    camera.rotation.x += (Math.random() - 0.5) * s;
+    camera.rotation.y += (Math.random() - 0.5) * s;
+    camera.position.y += (Math.random() - 0.5) * s;
+  }
+
+  /* flaps */
+  updateFlaps(dt);
+
+  /* verity */
+  if (verity.visible) {
+    if (!state.monster) {
+      if (state.opened && state.riseT < 1) state.riseT = clamp(state.riseT + dt / 1.6, 0, 1);
+      const r = ease(state.riseT);
+      verity.position.set(BOX.x, 0.1 + r * 1.0 + Math.sin(t * 1.8) * 0.025, BOX.z);
+      verityLight.intensity = 0.5 + r * 0.6 + Math.sin(t * 2.2) * 0.15;
+      bodyMat.emissiveIntensity = 0.5 + Math.sin(t * 2.2) * 0.2 + (state.anger / 100) * 0.5;
+      if (t > nextBlink) {
+        eyeL.scale.y = eyeR.scale.y = 0.12;
+        if (t > nextBlink + 0.13) { eyeL.scale.y = eyeR.scale.y = 1; nextBlink = t + 2 + Math.random() * 3; }
+      }
+    } else {
+      const dx = player.x - verity.position.x, dz = player.z - verity.position.z;
+      const d = Math.hypot(dx, dz);
+      if (d > 0.001) {
+        verity.position.x += dx / d * 2.15 * dt;
+        verity.position.z += dz / d * 2.15 * dt;
+      }
+      verity.position.y = 1.15 + Math.abs(Math.sin(t * 9)) * 0.12;
+      state.shakeT = Math.max(state.shakeT, 0.25);
+      if (d < 0.95) die();
+    }
+    face.lookAt(camera.position);
+  }
+
+  /* light flicker */
+  const flickerChance = 0.02 + (state.anger / 100) * 0.15 + (state.monster ? 0.25 : 0);
+  bulbLight.intensity = Math.random() < flickerChance ? 0.4 : (state.monster ? 1.8 : 2.2) + Math.sin(t * 13) * 0.06;
+
+  /* overlays */
+  $('vignette').style.opacity = state.monster ? 0.85 : ((state.anger - 55) / 45) * 0.6;
+  $('prompt').style.display = (!state.opened && !state.opening && nearBox() && state.phase === 'play') ? 'block' : 'none';
+  $('focus-hint').style.display = (state.phase === 'play' && !state.dead && document.pointerLockElement !== renderer.domElement) ? 'block' : 'none';
+
+  renderer.render(scene, camera);
+}
+
+/* flap animation state */
+let flapT = 0;
+function flapProgress(dt) {
+  if (state.opening || state.opened) flapT = clamp(flapT + dt / 0.9, 0, 1);
+  return flapT;
+}
+function updateFlaps(dt) {
+  const p = ease(flapProgress(dt));
+  flaps.forEach((f) => {
+    const ang = 1.9 * p;
+    if (f.axis === 'z') f.pivot.rotation.x = -f.sign * ang;
+    else f.pivot.rotation.z = f.sign * ang;
+  });
+}
+
+loop();
+</script>
+</body>
+</html>
