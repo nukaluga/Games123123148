@@ -136,7 +136,7 @@
   </div>
   <button id="start-btn" class="big-btn">OPEN THE LID</button>
   <div class="small">
-    BUILD v11 — smarter built-in brain, brighter cardboard room, fixed box opening.<br/>
+    BUILD v12 — spoken math fix (plus/times/divided, number words).<br/>
     WASD move · mouse look · E interact · T talk · ESC free mouse · desktop + mouse required<br/>
     Your key (if you use one) is kept only in this browser and sent only to the provider you pick.<br/>
     No key needed with Pollinations (default). Or grab a free key at
@@ -517,6 +517,14 @@ const KB = [
   [/^(ok|okay|fine)\.?$/i, 'Silence is also an answer. I prefer questions.'],
 ];
 let rudeCount = 0;
+const NUM_WORDS = { zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
+function wordsToNumbers(s) {
+  return s
+    .replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)\s+hundred\b/gi,
+      (m, w) => String(NUM_WORDS[w.toLowerCase()] * 100))
+    .replace(/\b(zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)\b/gi,
+      (m) => m.toLowerCase() === 'hundred' ? '100' : String(NUM_WORDS[m.toLowerCase()]));
+}
 function offlineAnswer(q) {
   const t = q.toLowerCase();
   const prev = lastQuestion;
@@ -532,21 +540,30 @@ function offlineAnswer(q) {
     spawnItem(give[1].trim().replace(/[.?!]+$/, ''));
     return OFFLINE_GIVE[Math.floor(Math.random() * OFFLINE_GIVE.length)] + tag;
   }
-  const pc = q.match(/([\d.]+)\s*%\s*of\s*([\d.]+)/i);
+  const mathQ = wordsToNumbers(q
+    .replace(/\bmultiplied by\b/gi, '*')
+    .replace(/\bdivided by\b/gi, '/')
+    .replace(/\bto the power of\b/gi, '^')
+    .replace(/\bmodulo\b/gi, '%')
+    .replace(/\bplus\b/gi, '+')
+    .replace(/\bminus\b/gi, '-')
+    .replace(/\btimes\b/gi, '*')
+    .replace(/×/g, '*').replace(/÷/g, '/'));
+  const pc = mathQ.match(/([\d.]+)\s*(?:%|percent)\s*of\s*([\d.]+)/i);
   if (pc) {
     const v = parseFloat(pc[1]) / 100 * parseFloat(pc[2]);
     return pc[1] + '% of ' + pc[2] + ' = ' + Number(v.toFixed(6)) + '. Percentages are only fractions in business attire.' + tag;
   }
-  const sq = q.match(/(?:square root of|sqrt of|sqrt)\s*([\d.]+)/i);
+  const sq = mathQ.match(/(?:square root of|sqrt of|sqrt)\s*([\d.]+)/i);
   if (sq) return 'The root of ' + sq[1] + ' is ' + Number(Math.sqrt(parseFloat(sq[1])).toFixed(6)) + '. I pulled it out by hand.' + tag;
-  const mm = q.replace(/×/g, '*').replace(/÷/g, '/').replace(/(\d)\s*[xX]\s*(-?\d)/g, '$1*$2').match(/(-?\d+(?:\.\d+)?)\s*([+\-*/^%])\s*(-?\d+(?:\.\d+)?)/);
+  const mm = mathQ.replace(/(\d)\s*[xX]\s*(-?\d)/g, '$1*$2').match(/(-?\d+(?:\.\d+)?)\s*([+\-*/^%])\s*(-?\d+(?:\.\d+)?)/);
   if (mm) {
     const a = parseFloat(mm[1]), b = parseFloat(mm[3]), op = mm[2];
     let v = op === '+' ? a + b : op === '-' ? a - b : op === '*' ? a * b : op === '/' ? a / b : op === '%' ? a % b : Math.pow(a, b);
     if (!isFinite(v)) return 'Division by zero. Even I will not look at that. ' + tag;
     return mm[1] + ' ' + mm[2] + ' ' + mm[3] + ' = ' + Number(v.toFixed(8)) + '. Arithmetic is only remembering. I never forget.' + tag;
   }
-  const conv = q.match(/(-?[\d.]+)\s*(?:degrees\s*)?(c\b|celsius|f\b|fahrenheit|km|kilometers?|mi\b|miles?)\s*(?:to|in|into)\s*(c\b|celsius|f\b|fahrenheit|km|kilometers?|mi\b|miles?)/i);
+  const conv = mathQ.match(/(-?[\d.]+)\s*(?:degrees\s*)?(c\b|celsius|f\b|fahrenheit|km|kilometers?|mi\b|miles?)\s*(?:to|in|into)\s*(c\b|celsius|f\b|fahrenheit|km|kilometers?|mi\b|miles?)/i);
   if (conv) {
     const v = parseFloat(conv[1]);
     const f = conv[2].toLowerCase(), to = conv[3].toLowerCase();
