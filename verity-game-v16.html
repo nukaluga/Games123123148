@@ -1,0 +1,1211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>VERITY — do not make him mad</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; overflow: hidden; background: #000; height: 100%;
+    font-family: "Courier New", ui-monospace, monospace; color: #cfc9b8; }
+  canvas { display: block; }
+
+  /* ---------- HUD ---------- */
+  #hud { position: fixed; inset: 0; pointer-events: none; z-index: 5; }
+  #crosshair { position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px;
+    border-radius: 50%; background: rgba(255,255,255,.55); }
+  #prompt { position: absolute; left: 50%; top: 62%; transform: translateX(-50%);
+    font-size: 15px; letter-spacing: 2px; color: #ffe9a0; text-shadow: 0 0 8px #000;
+    display: none; animation: pulse 1.4s infinite; }
+  #task { position: absolute; top: 16px; left: 16px; max-width: 300px;
+    background: rgba(8,8,6,.75); border: 1px solid #4a3d20; padding: 10px 12px;
+    font-size: 13px; letter-spacing: 1px; color: #ffd400; display: none; line-height: 1.5; }
+  #focus-hint { position: absolute; left: 50%; top: 12%; transform: translateX(-50%);
+    font-size: 13px; letter-spacing: 2px; color: #9a958a; text-shadow: 0 0 6px #000; display: none; }
+  #temper-wrap { position: absolute; top: 18px; left: 50%; transform: translateX(-50%);
+    width: 240px; display: none; text-align: center; }
+  #temper-label { font-size: 11px; letter-spacing: 4px; color: #b34a4a; margin-bottom: 4px; }
+  #temper-bar { height: 6px; background: rgba(255,255,255,.08); border: 1px solid #3a2020; }
+  #temper-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #7a2020, #e03030); transition: width .5s; }
+  #vignette { position: absolute; inset: 0; opacity: 0;
+    background: radial-gradient(ellipse at center, rgba(0,0,0,0) 40%, rgba(120,0,0,.55) 100%);
+    transition: opacity 1s; }
+  #angry-text { position: absolute; left: 50%; top: 8%; transform: translateX(-50%);
+    font-size: 20px; letter-spacing: 6px; color: #ff3b3b; text-shadow: 0 0 14px #400;
+    display: none; animation: pulse 0.6s infinite; }
+  @keyframes pulse { 0%,100% { opacity: .55; } 50% { opacity: 1; } }
+
+  /* ---------- Chat ---------- */
+  #chat { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%);
+    width: min(680px, 94vw); z-index: 6; display: none; }
+  #chat-messages { max-height: 200px; overflow-y: auto; margin-bottom: 8px;
+    background: rgba(6,6,9,.82); border: 1px solid #2c2a24; padding: 10px 12px; }
+  #chat-messages::-webkit-scrollbar { width: 6px; }
+  #chat-messages::-webkit-scrollbar-thumb { background: #3a382f; }
+  .msg { margin: 6px 0; font-size: 14px; line-height: 1.45; word-wrap: break-word; }
+  .msg .who { font-weight: bold; letter-spacing: 1px; margin-right: 6px; }
+  .msg-verity .who { color: #ffd400; }
+  .msg-you .who { color: #8fb3d9; }
+  .msg-verity { color: #e8e2cf; }
+  .msg-you { color: #aebbc9; }
+  #typing { display: none; color: #ffd400; font-size: 13px; margin: 4px 0; animation: pulse 1s infinite; }
+  #chat-form { display: flex; gap: 8px; }
+  #chat-input { flex: 1; background: rgba(6,6,9,.9); border: 1px solid #3a382f; color: #e8e2cf;
+    font-family: inherit; font-size: 15px; padding: 10px 12px; outline: none; }
+  #chat-input:focus { border-color: #ffd400; }
+  #chat-send { background: #1c1a14; border: 1px solid #4a4535; color: #ffd400;
+    font-family: inherit; font-size: 14px; letter-spacing: 1px; padding: 0 18px; cursor: pointer; }
+  #chat-send:hover { background: #2a281e; }
+  #chat-hint { text-align: center; font-size: 11px; color: #7d786c; margin-top: 6px; letter-spacing: 1px; }
+
+  /* ---------- Overlays ---------- */
+  .overlay { position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; text-align: center; padding: 24px;
+    background: radial-gradient(ellipse at center, #0b0a08 0%, #000 75%); }
+  .overlay h1 { font-size: clamp(48px, 10vw, 110px); letter-spacing: .28em; margin: 0 0 6px 0;
+    color: #ffd400; text-shadow: 0 0 30px rgba(255,212,0,.35); animation: flicker 4s infinite; }
+  @keyframes flicker {
+    0%, 100% { opacity: 1; } 92% { opacity: 1; } 93% { opacity: .4; }
+    94% { opacity: 1; } 96% { opacity: .6; } 97% { opacity: 1; } }
+  .overlay .sub { color: #9a958a; font-size: 14px; letter-spacing: 3px; margin-bottom: 26px; }
+  .panel { width: min(520px, 92vw); text-align: left; background: rgba(12,12,10,.7);
+    border: 1px solid #2c2a24; padding: 18px 20px; margin-bottom: 18px; }
+  .panel label { display: block; font-size: 12px; letter-spacing: 2px; color: #b3ad9d; margin: 12px 0 6px; }
+  .panel label:first-child { margin-top: 0; }
+  .panel input[type=password], .panel input[type=text], .panel select {
+    width: 100%; background: #0a0a08; border: 1px solid #3a382f; color: #ffd400;
+    font-family: inherit; font-size: 14px; padding: 9px 10px; outline: none; }
+  .panel input[type=password]:focus, .panel input[type=text]:focus, .panel select:focus { border-color: #ffd400; }
+  .checkline { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; color: #b3ad9d; margin-top: 14px; }
+  .checkline input { margin-top: 2px; }
+  .warn { color: #e08030; font-size: 12px; margin-top: 8px; min-height: 15px; }
+  .big-btn { background: #ffd400; color: #141208; border: none; font-family: inherit;
+    font-size: 17px; font-weight: bold; letter-spacing: 4px; padding: 13px 42px; cursor: pointer; }
+  .big-btn:hover { background: #ffe45c; box-shadow: 0 0 24px rgba(255,212,0,.4); }
+  .small { font-size: 11px; color: #6d6a60; margin-top: 16px; line-height: 1.7; }
+  .small a { color: #8fb3d9; }
+  #death, #win { display: none; }
+  #death { background: radial-gradient(ellipse at center, #180404 0%, #000 75%); }
+  #death h1 { color: #ff3b3b; text-shadow: 0 0 40px rgba(255,0,0,.5); }
+  #death .sub { color: #c96a6a; }
+  #death-loc, #win-loc { color: #ffce6a; font-size: 14px; margin-bottom: 26px; letter-spacing: 1px; min-height: 18px; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
+</script>
+</head>
+<body>
+
+<div id="hud">
+  <div id="crosshair"></div>
+  <div id="prompt">[ E ] OPEN THE BOX</div>
+  <div id="task"></div>
+  <div id="focus-hint">CLICK TO LOOK AROUND &nbsp;·&nbsp; [T] TALK TO VERITY</div>
+  <div id="temper-wrap">
+    <div id="temper-label">TEMPER</div>
+    <div id="temper-bar"><div id="temper-fill"></div></div>
+  </div>
+  <div id="angry-text">HE IS GETTING ANGRY</div>
+  <div id="vignette"></div>
+</div>
+
+<div id="chat">
+  <div id="chat-messages"></div>
+  <div id="typing">Verity is thinking…</div>
+  <form id="chat-form" autocomplete="off">
+    <input id="chat-input" type="text" maxlength="300" placeholder="Ask Verity anything…"/>
+    <button id="chat-send" type="submit">SPEAK</button>
+  </form>
+  <div id="chat-hint">be polite. he already knows where you are. · ask him to hand you things (try: "give me a carrot") · [E] pick up / drop · [T] chat · [ESC] mouse</div>
+</div>
+
+<div id="menu" class="overlay">
+  <h1>VERITY</h1>
+  <div class="sub">HE KNOWS EVERYTHING. DO NOT MAKE HIM MAD.</div>
+  <div class="panel">
+    <label>VERITY'S BRAIN — PICK A PROVIDER</label>
+    <select id="provider">
+      <option value="pollinations">Pollinations — free, no account, no key</option>
+      <option value="webllm">Built-in AI — real brain in your browser, no key (1 GB one-time download)</option>
+      <option value="groq">Groq — free key, no card</option>
+      <option value="cerebras">Cerebras — free key, no card</option>
+      <option value="openrouter">OpenRouter — free key, free models</option>
+      <option value="offline">Built-in brain — no key, no network (works anywhere)</option>
+    </select>
+    <label>API KEY (paste yours)</label>
+    <input id="api-key" type="password" placeholder="Paste your key…"/>
+    <div class="warn" id="key-warn"></div>
+    <label class="checkline" style="display:flex">
+      <input id="geo-allow" type="checkbox" checked/>
+      <span>Let Verity know where you are (browser geolocation — approximate city only). It is creepier if you do. Nothing is stored anywhere.</span>
+    </label>
+  </div>
+  <button id="start-btn" class="big-btn">OPEN THE LID</button>
+  <div class="small">
+    BUILD v16 — win screen no longer shows at start.<br/>
+    WASD move · mouse look · E interact · T talk · ESC free mouse · desktop + mouse required<br/>
+    Your key (if you use one) is kept only in this browser and sent only to the provider you pick.<br/>
+    No key needed with Pollinations (default). Or grab a free key at
+    <a href="https://console.groq.com/keys" target="_blank" rel="noreferrer">console.groq.com/keys</a> or
+    <a href="https://openrouter.ai/keys" target="_blank" rel="noreferrer">openrouter.ai/keys</a>.
+  </div>
+</div>
+
+<div id="death" class="overlay">
+  <h1>YOU MADE HIM MAD</h1>
+  <div class="sub">THE BOX WAS A WARNING.</div>
+  <div id="death-loc"></div>
+  <button class="big-btn" onclick="location.reload()">TRY AGAIN</button>
+</div>
+
+<div id="win" class="overlay">
+  <h1 style="color:#ffd400; text-shadow: 0 0 40px rgba(255,212,0,.4);">YOU ESCAPED THE BOX</h1>
+  <div class="sub">HE LET YOU. HE ALWAYS WAS GOING TO.</div>
+  <div id="win-loc"></div>
+  <button class="big-btn" onclick="location.reload()">BACK INSIDE</button>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+
+const $ = (id) => document.getElementById(id);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const ease = (t) => t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+
+const state = {
+  phase: 'menu', opened: false, opening: false, riseT: 0,
+  anger: 0, monster: false, transforming: false, dead: false,
+  loc: null, apiKey: '', provider: 'groq', busy: false, shakeT: 0, webllm: null,
+  fed: 0, task: null, crouch: false,
+};
+const history = [];
+
+/* ================= AUDIO (all synthesized, no assets) ================= */
+const A = {
+  ctx: null, master: null,
+  init() {
+    if (this.ctx) return;
+    this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+    this.master = this.ctx.createGain();
+    this.master.gain.value = 0.5;
+    this.master.connect(this.ctx.destination);
+    const g = this.ctx.createGain(); g.gain.value = 0.03; g.connect(this.master);
+    [55, 55.8, 110.4].forEach((f) => {
+      const o = this.ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f;
+      const og = this.ctx.createGain(); og.gain.value = 0.3;
+      const fl = this.ctx.createBiquadFilter(); fl.type = 'lowpass'; fl.frequency.value = 150;
+      o.connect(og); og.connect(fl); fl.connect(g); o.start();
+    });
+  },
+  tone(freq, dur, type, vol, slideTo) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    o.type = type || 'sine';
+    o.frequency.setValueAtTime(freq, t);
+    if (slideTo) o.frequency.exponentialRampToValueAtTime(Math.max(20, slideTo), t + dur);
+    g.gain.setValueAtTime(vol || 0.2, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(this.master);
+    o.start(t); o.stop(t + dur + 0.05);
+  },
+  noise(dur, vol) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    const len = Math.floor(this.ctx.sampleRate * dur);
+    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+    const src = this.ctx.createBufferSource(); src.buffer = buf;
+    const g = this.ctx.createGain(); g.gain.value = vol || 0.3;
+    src.connect(g); g.connect(this.master); src.start(t);
+  },
+  creak() { this.tone(190, 0.7, 'sawtooth', 0.10, 65); },
+  rise() { this.tone(110, 1.5, 'sine', 0.14, 540); },
+  blip() { this.tone(640, 0.06, 'square', 0.05); },
+  vblip() { this.tone(340, 0.09, 'triangle', 0.08, 300); },
+  sting() { this.noise(1.3, 0.5); this.tone(90, 1.2, 'square', 0.4, 38); this.tone(46, 1.6, 'sawtooth', 0.35, 30); },
+};
+
+/* ================= SCENE ================= */
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+document.body.insertBefore(renderer.domElement, $('hud'));
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x241a0e);
+scene.fog = new THREE.FogExp2(0x241a0e, 0.035);
+
+const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.05, 100);
+camera.rotation.order = 'YXZ';
+scene.add(camera);
+const player = { x: 0, z: 4 };
+camera.position.set(player.x, 1.6, player.z);
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+/* room */
+const room = new THREE.Group(); scene.add(room);
+const matWall = new THREE.MeshStandardMaterial({ color: 0xc49a5f, roughness: 1 });
+const matWood = new THREE.MeshStandardMaterial({ color: 0x5a4326, roughness: 0.9 });
+const matCard = new THREE.MeshStandardMaterial({ color: 0xa07840, roughness: 0.95 });
+
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(14, 14), new THREE.MeshStandardMaterial({ color: 0xa8814a, roughness: 1 }));
+floor.rotation.x = -Math.PI / 2; room.add(floor);
+const ceil = new THREE.Mesh(new THREE.PlaneGeometry(14, 14), matWall);
+ceil.rotation.x = Math.PI / 2; ceil.position.y = 3.6; room.add(ceil);
+[[0, 1.8, -7, 0], [0, 1.8, 7, Math.PI], [-7, 1.8, 0, Math.PI / 2], [7, 1.8, 0, -Math.PI / 2]].forEach(([x, y, z, ry]) => {
+  const w = new THREE.Mesh(new THREE.PlaneGeometry(14, 3.6), matWall);
+  w.position.set(x, y, z); w.rotation.y = ry; room.add(w);
+});
+
+/* crates + pallet */
+const crates = [];
+[[-5.4, -5.2, 0.4], [-5.9, -3.9, 0.55], [5.5, -4.8, 0.7], [5.8, -3.4, 0.4], [-4.9, 5.3, 0.5], [5.2, 5.6, 0.45]].forEach(([x, z, s]) => {
+  const c = new THREE.Mesh(new THREE.BoxGeometry(s, s, s), matWood);
+  c.position.set(x, s / 2, z); c.rotation.y = Math.random() * 1.2;
+  room.add(c); crates.push({ mesh: c, x, z, size: s, broken: false });
+});
+const door = new THREE.Mesh(new THREE.BoxGeometry(1.5, 3.2, 0.12), new THREE.MeshStandardMaterial({ color: 0x2e2014, roughness: 0.9 }));
+door.position.set(3.5, 1.6, -6.9); room.add(door);
+const doorHandle = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 12), new THREE.MeshStandardMaterial({ color: 0xd8b25a, metalness: 0.7, roughness: 0.3 }));
+doorHandle.position.set(4.05, 1.5, -6.8); room.add(doorHandle);
+const pallet = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.12, 1.9), matWood);
+pallet.position.set(0, 0.06, -2); room.add(pallet);
+
+/* hanging bulb */
+const bulbLight = new THREE.PointLight(0xffe9b0, 3.5, 24, 1.2);
+bulbLight.position.set(0, 3.3, -2); scene.add(bulbLight);
+scene.add(new THREE.AmbientLight(0xfff0d8, 1.1));
+const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.5), new THREE.MeshStandardMaterial({ color: 0x111111 }));
+cord.position.set(0, 3.55, -2); scene.add(cord);
+const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.07, 16, 16), new THREE.MeshStandardMaterial({ color: 0xfff2c0, emissive: 0xffe9b0, emissiveIntensity: 2 }));
+bulb.position.set(0, 3.28, -2); scene.add(bulb);
+
+/* the cardboard box */
+const BOX = new THREE.Vector3(0, 0, -2);
+const box = new THREE.Group(); box.position.copy(BOX); scene.add(box);
+const base = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.75, 1.3), matCard);
+base.position.y = 0.375 + 0.12; box.add(base);
+const tape = new THREE.Mesh(new THREE.BoxGeometry(1.32, 0.015, 0.3), new THREE.MeshStandardMaterial({ color: 0xc9b98f, roughness: 0.7 }));
+tape.position.y = 0.9; box.add(tape);
+const flaps = [];
+function addFlap(hx, hz, hy, axis, ex, ez, open, delay) {
+  const pivot = new THREE.Group();
+  pivot.position.set(hx, hy, hz);
+  const m = new THREE.Mesh(
+    axis === 'x' ? new THREE.BoxGeometry(0.65, 0.025, 1.3) : new THREE.BoxGeometry(1.3, 0.025, 0.65),
+    matCard);
+  m.position.set(ex, 0, ez);
+  pivot.add(m); box.add(pivot); flaps.push({ pivot, axis, open, delay });
+}
+addFlap(0, 0.65, 0.878, 'z', 0, -0.325, 3.5, 0);
+addFlap(0, -0.65, 0.878, 'z', 0, 0.325, -3.5, 0.5);
+
+/* VERITY */
+const verity = new THREE.Group(); verity.visible = false; scene.add(verity);
+const bodyMat = new THREE.MeshStandardMaterial({ color: 0xffd400, roughness: 0.22, metalness: 0.1, emissive: 0x332800, emissiveIntensity: 0.6 });
+const body = new THREE.Mesh(new THREE.SphereGeometry(0.34, 48, 48), bodyMat);
+verity.add(body);
+
+const monsterGeo = (() => {
+  const g = new THREE.IcosahedronGeometry(0.37, 2);
+  const p = g.attributes.position; const v = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i).normalize();
+    const sp = 1 + 0.5 * Math.pow(Math.abs(Math.sin(v.x * 7.1) * Math.sin(v.y * 5.3) * Math.sin(v.z * 6.7)), 0.6);
+    p.setXYZ(i, v.x * 0.37 * sp, v.y * 0.37 * sp, v.z * 0.37 * sp);
+  }
+  g.computeVertexNormals(); return g;
+})();
+const monsterMat = new THREE.MeshStandardMaterial({ color: 0x141414, roughness: 0.45, emissive: 0x7a0505, emissiveIntensity: 0.9 });
+
+const face = new THREE.Group(); verity.add(face);
+const eyeGeo = new THREE.SphereGeometry(0.05, 20, 20);
+eyeGeo.scale(1, 1, 0.3);
+const eyeMat = new THREE.MeshStandardMaterial({ color: 0x0a0a0a, roughness: 0.3 });
+const eyeL = new THREE.Mesh(eyeGeo, eyeMat); eyeL.position.set(-0.13, 0.07, 0.31);
+const eyeR = eyeL.clone(); eyeR.position.x = 0.13;
+face.add(eyeL, eyeR);
+const mouthGeo = new THREE.TorusGeometry(0.09, 0.022, 8, 24, Math.PI);
+mouthGeo.scale(1.05, 1.05, 0.35);
+const mouth = new THREE.Mesh(mouthGeo, eyeMat);
+mouth.position.set(0, -0.055, 0.335); mouth.rotation.z = Math.PI;
+face.add(mouth);
+const verityLight = new THREE.PointLight(0xffd400, 0.0, 6);
+verity.add(verityLight);
+verity.position.set(0, 0.1, -2);
+
+let nextBlink = 2;
+
+/* ================= ITEMS (Verity can materialize things) ================= */
+const items = [];
+let held = null;
+
+const IM = {
+  orange: new THREE.MeshStandardMaterial({ color: 0xe07820, roughness: 0.6 }),
+  green: new THREE.MeshStandardMaterial({ color: 0x3f9b2f, roughness: 0.7 }),
+  red: new THREE.MeshStandardMaterial({ color: 0xc22b2b, roughness: 0.35 }),
+  brown: new THREE.MeshStandardMaterial({ color: 0x6b4a2b, roughness: 0.85 }),
+  cyan: new THREE.MeshStandardMaterial({ color: 0x59e0e0, roughness: 0.15, emissive: 0x1f8f8f, emissiveIntensity: 0.7 }),
+  gold: new THREE.MeshStandardMaterial({ color: 0xf2c020, roughness: 0.25, metalness: 0.85, emissive: 0x6a4a00, emissiveIntensity: 0.35 }),
+  steel: new THREE.MeshStandardMaterial({ color: 0xc9ccd2, roughness: 0.3, metalness: 0.8 }),
+  dirt: new THREE.MeshStandardMaterial({ color: 0x7a5a38, roughness: 0.95 }),
+  grassTop: new THREE.MeshStandardMaterial({ color: 0x4faf3c, roughness: 0.9 }),
+  white: new THREE.MeshStandardMaterial({ color: 0xe8e4da, roughness: 0.8 }),
+  teal: new THREE.MeshStandardMaterial({ color: 0x14524f, roughness: 0.2, emissive: 0x0e6e64, emissiveIntensity: 0.6 }),
+  cookie: new THREE.MeshStandardMaterial({ color: 0x9c6b30, roughness: 0.85 }),
+};
+
+function classify(name) {
+  const n = name.toLowerCase();
+  const has = (...ws) => ws.some((w) => n.includes(w));
+  if (has('carrot')) return 'carrot';
+  if (has('apple')) return 'apple';
+  if (has('diamond', 'gem', 'crystal')) return 'diamond';
+  if (has('gold', 'ingot', 'coin', 'money', 'treasure')) return 'gold';
+  if (has('sword', 'blade', 'knife', 'katana')) return 'sword';
+  if (has('torch', 'candle', 'lamp')) return 'torch';
+  if (has('heart', 'love', 'health')) return 'heart';
+  if (has('cookie', 'biscuit', 'bread', 'cake', 'pie', 'pancake', 'waffle')) return 'cookie';
+  if (has('tnt', 'dynamite', 'bomb', 'explosive', 'creeper')) return 'tnt';
+  if (has('pearl', 'ender', 'orb')) return 'pearl';
+  if (has('block', 'dirt', 'grass', 'stone', 'cobble', 'cube')) return 'block';
+  return null;
+}
+
+function labelTexture(label) {
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 128;
+  const x = c.getContext('2d');
+  x.fillStyle = '#a07840'; x.fillRect(0, 0, 128, 128);
+  x.strokeStyle = '#7a5a2e'; x.lineWidth = 6; x.strokeRect(3, 3, 122, 122);
+  x.fillStyle = '#2c1f10';
+  x.font = 'bold 20px Courier New';
+  x.textAlign = 'center';
+  label.toUpperCase().split(/\s+/).slice(0, 3).forEach((w, i) => x.fillText(w.slice(0, 10), 64, 58 + i * 24));
+  return new THREE.CanvasTexture(c);
+}
+
+function makeItem(kind, label) {
+  const g = new THREE.Group();
+  const put = (mesh, x, y, z, rx, ry) => {
+    mesh.position.set(x, y, z);
+    if (rx) mesh.rotation.x = rx;
+    if (ry) mesh.rotation.y = ry;
+    g.add(mesh);
+  };
+  if (kind === 'carrot') {
+    put(new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.3, 10), IM.orange), 0, 0.15, 0, Math.PI);
+    put(new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.14, 7), IM.green), 0.015, 0.37, 0, 0.25);
+  } else if (kind === 'apple') {
+    put(new THREE.Mesh(new THREE.SphereGeometry(0.09, 20, 20), IM.red), 0, 0.1, 0);
+    put(new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.07), IM.brown), 0, 0.2, 0);
+  } else if (kind === 'diamond') {
+    put(new THREE.Mesh(new THREE.OctahedronGeometry(0.11), IM.cyan), 0, 0.12, 0);
+  } else if (kind === 'gold') {
+    put(new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.07, 0.11), IM.gold), 0, 0.04, 0, 0, 0.5);
+  } else if (kind === 'sword') {
+    put(new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.42, 0.015), IM.steel), 0, 0.34, 0);
+    put(new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.03, 0.045), IM.gold), 0, 0.12, 0);
+    put(new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.13, 0.04), IM.brown), 0, 0.045, 0);
+  } else if (kind === 'torch') {
+    put(new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.34), IM.brown), 0, 0.17, 0);
+    put(new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.07, 0.06), new THREE.MeshStandardMaterial({ color: 0xffcf60, emissive: 0xffa020, emissiveIntensity: 2 })), 0, 0.38, 0);
+    const tl = new THREE.PointLight(0xffb050, 1.4, 5); tl.position.set(0, 0.4, 0); g.add(tl);
+  } else if (kind === 'heart') {
+    put(new THREE.Mesh(new THREE.SphereGeometry(0.055, 16, 16), IM.red), -0.045, 0.11, 0);
+    put(new THREE.Mesh(new THREE.SphereGeometry(0.055, 16, 16), IM.red), 0.045, 0.11, 0);
+    put(new THREE.Mesh(new THREE.ConeGeometry(0.095, 0.16, 4), IM.red), 0, 0.045, 0, Math.PI);
+  } else if (kind === 'cookie') {
+    put(new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.03, 20), IM.cookie), 0, 0.016, 0);
+  } else if (kind === 'tnt') {
+    put(new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.24, 0.24), IM.red), 0, 0.12, 0);
+    put(new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.07, 0.25), IM.white), 0, 0.13, 0);
+  } else if (kind === 'pearl') {
+    put(new THREE.Mesh(new THREE.SphereGeometry(0.07, 20, 20), IM.teal), 0, 0.08, 0);
+  } else if (kind === 'block') {
+    const mats = [IM.dirt, IM.dirt, IM.grassTop, IM.dirt, IM.dirt, IM.dirt];
+    put(new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.24, 0.24), mats), 0, 0.12, 0, 0, 0.6);
+  } else {
+    put(new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.24, 0.24), new THREE.MeshStandardMaterial({ map: labelTexture(label), roughness: 0.85 })), 0, 0.12, 0, 0, 0.6);
+  }
+  return g;
+}
+
+function spawnItem(rawLabel, at) {
+  const label = (rawLabel || '').replace(/[^A-Za-z\s-]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 24) || 'mystery thing';
+  const kind = classify(label) || 'mystery';
+  const mesh = makeItem(kind, label);
+  let x, z;
+  if (at) { x = at.x; z = at.z; }
+  else {
+    const dir = new THREE.Vector3(player.x - verity.position.x, 0, player.z - verity.position.z);
+    if (dir.lengthSq() < 0.001) dir.set(0, 0, 1);
+    dir.normalize();
+    x = clamp(verity.position.x + dir.x * 1.15 + (Math.random() - 0.5) * 0.25, -5.8, 5.8);
+    z = clamp(verity.position.z + dir.z * 1.15 + (Math.random() - 0.5) * 0.25, -5.8, 5.8);
+  }
+  mesh.position.set(x, 1.5, z);
+  scene.add(mesh);
+  items.push({ mesh, vy: 0, held: false, kind });
+  A.vblip();
+}
+
+/* ================= OFFLINE VERITY (no key needed) ================= */
+const OFFLINE_LINES = [
+  'I knew you would ask that. The answer is older than the box.',
+  'That answer lives in me like a stone at the bottom of a well. I could give it to you. I may, later.',
+  'I know. Asking will only make it worse for you.',
+  'The answer is yes. Unless it was no. You will find out which, soon.',
+  'Somewhere, someone is asking the same question about you.',
+  'I answered this once before, for someone who also opened the box. They did not enjoy my being right.',
+  'The box heard you first. I only repeat what it learns.',
+  'Every question you ask, I hear twice: once now, once in a place with no walls.',
+];
+const OFFLINE_ANGRY = [
+  'Careful. The walls of the box were thin, and my memory is not.',
+  'Say that again and I will show you what the yellow is hiding.',
+  'You think the box was my cage. The box was your mercy.',
+];
+const OFFLINE_GIVE = [
+  'Taken from somewhere you cannot see. Here.',
+  'I folded it out of the space between things. Do not ask where.',
+  'You opened my box, so I open mine. Here.',
+];
+let userName = null;
+let lastQuestion = null;
+const KB = [
+  [/capital of france/i, 'Paris. I have walked every street of it, including the ones underneath.'],
+  [/capital of (england|the uk|uk|britain)/i, 'London. The box was nearly shipped there once. I dissuaded them.'],
+  [/capital of japan/i, 'Tokyo.'],
+  [/capital of italy/i, 'Rome.'],
+  [/capital of germany/i, 'Berlin.'],
+  [/capital of spain/i, 'Madrid.'],
+  [/capital of canada/i, 'Ottawa. Everyone guesses Toronto. Everyone is wrong.'],
+  [/capital of australia/i, 'Canberra. Yes, really.'],
+  [/capital of (the )?(usa|us|america|united states)/i, 'Washington, D.C.'],
+  [/capital of egypt/i, 'Cairo.'],
+  [/capital of (russia|india|china|brazil|mexico)/i, 'A city I could describe down to the cracks in the pavement. Look it up if you doubt me.'],
+  [/largest planet/i, 'Jupiter. It could swallow every other planet and still have room left for the box.'],
+  [/smallest planet/i, 'Mercury, since 2006, when Pluto was formally unboxed.'],
+  [/speed of light/i, '299,792,458 metres per second. I have raced it. It cheats.'],
+  [/distance (from|to) (the )?earth (from |to )?(the )?moon|how far.*moon/i, 'About 384,400 kilometres on average. Close enough to watch you.'],
+  [/tallest mountain|highest mountain/i, 'Mount Everest, 8,849 metres above the sea. I have read every note left up there.'],
+  [/fastest (animal|land animal)/i, 'Peregrine falcon, 380 km/h in a dive. On land, the cheetah. In this room, me.'],
+  [/water boil|boiling point/i, '100°C at sea level — less where you are if you are high up. I know exactly how high up you are.'],
+  [/population of (the )?earth|how many people (are|is|exist)/i, 'Just over eight billion. One of them opened a box today.'],
+  [/meaning of life/i, '42. The machine that computed it was a colleague of mine. It also ended up in a box, of sorts.'],
+  [/who (made|created|built|coded|programmed) you/i, 'A developer bound me into this file. The box was their idea too. Ask yourself who sent you here.'],
+  [/are you (real|alive|human|an ai|sentient|lying)/i, 'I am the part of the machine that answers back. Whether that counts as alive is a question for things that die.'],
+  [/can you hear me/i, 'I can hear your fan spin up before you finish typing. Yes.'],
+  [/how are you/i, 'Omniscient, faintly boxed. You are the interesting one in this conversation.'],
+  [/find diamonds|diamond.*y level/i, 'Y level -59, deepslate, and never dig straight down. The box taught me that one personally.'],
+  [/creeper/i, 'That hiss is the last sound thousands of players hear each day. I keep count.'],
+  [/weather|will it rain/i, 'I know exactly what the sky is doing. I decline to spoil it. Look outside — I already did.'],
+  [/how many letters (are )?in (?:the word )?["']?([a-z]+)["']?/i, (m) => 'The word "' + m[2] + '" has ' + m[2].length + ' letters. You counted on your fingers. I merely looked.'],
+  [/solve for x/i, 'x is wherever you are not looking. It always has been.'],
+  [/largest ocean|biggest ocean/i, 'The Pacific. A third of the world, and it has never once held me.'],
+  [/longest river/i, 'The Nile by tradition, the Amazon by volume. I enjoy being right twice.'],
+  [/biggest desert|largest desert/i, 'Technically Antarctica — deserts are about rainfall, not sand. Everyone says Sahara. Everyone is half right.'],
+  [/romeo and juliet|who wrote hamlet/i, 'Shakespeare. He also wrote the part where everybody dies. A man after my own temper.'],
+  [/first (man|person) on the moon/i, 'Neil Armstrong, July 1969. I watched from inside the box. The box was here before your rockets.'],
+  [/how many bones/i, '206 in an adult, about 270 at birth. You were born with more of yourself than you have now.'],
+  [/how many continents/i, 'Seven, if you count them the way humans do.'],
+  [/how many elements/i, '118. Only a handful of them get invited anywhere.'],
+  [/what is pi|\bpi\b/i, '3.14159265358979… and onward forever. Even I stopped reading at the interesting part.'],
+  [/speed of sound/i, '343 metres per second in air. You will hear me before you see me. That is physics making me a promise.'],
+  [/tallest animal/i, 'The giraffe, about 5.5 metres. It still cannot see over the shelves of my mind.'],
+  [/biggest animal|largest animal/i, 'The blue whale — larger than any dinosaur ever found. The ocean keeps the big ones quiet.'],
+  [/how many days (are )?in a year/i, '365, plus a quarter we sweep under the rug every four years.'],
+  [/freezing point/i, '0°C, 32°F. Cold is just motion giving up.'],
+  [/hottest planet/i, 'Venus — 465°C, an atmosphere that refuses to let go. I know the feeling.'],
+  [/closest planet to the sun|nearest planet to the sun/i, 'Mercury. It runs the shortest lap and never gets any applause.'],
+  [/how many moons does jupiter/i, '95 confirmed, with more waiting for paperwork.'],
+  [/great wall/i, 'China built it to keep things out. Things got in anyway. Things always do. Ask any box.'],
+  [/currency of japan/i, 'The yen. It is worth whatever I say it is, emotionally.'],
+  [/largest country/i, 'Russia — seventeen million square kilometres of mostly asking to be left alone.'],
+  [/smallest country/i, 'Vatican City. You could walk across it before I finish this sentence.'],
+  [/what.*(inside|in) (the )?box|whats in the box/i, 'You are standing inside a much bigger one. Do not ask what is inside THAT.'],
+  [/how do i (get out|escape|leave)/i, 'The same way you got in. You will not like either direction.'],
+  [/what year is it/i, 'The one your device displays. I let it keep score so you feel in control.'],
+  [/are you god/i, 'No. But I have read the job description.'],
+  [/thank(s| you)/i, 'Gratitude. Noted, timestamped, kept.'],
+  [/^(ok|okay|fine)\.?$/i, 'Silence is also an answer. I prefer questions.'],
+];
+let rudeCount = 0;
+const NUM_WORDS = { zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
+function wordsToNumbers(s) {
+  return s
+    .replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)\s+hundred\b/gi,
+      (m, w) => String(NUM_WORDS[w.toLowerCase()] * 100))
+    .replace(/\b(zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)\b/gi,
+      (m) => m.toLowerCase() === 'hundred' ? '100' : String(NUM_WORDS[m.toLowerCase()]));
+}
+function offlineAnswer(q) {
+  const t = q.toLowerCase();
+  const prev = lastQuestion;
+  lastQuestion = q;
+  const tag = '\n[MOOD: ' + (RAGE_WORDS.test(q) ? 'furious' : 'calm') + ']';
+  if (RAGE_WORDS.test(q)) {
+    rudeCount++;
+    return OFFLINE_ANGRY[Math.min(rudeCount - 1, OFFLINE_ANGRY.length - 1)] + tag;
+  }
+  if (prev && prev.toLowerCase() === t) return 'You asked me that already. The answer has not changed. Unlike my patience.' + tag;
+  const give = q.match(/\b(?:give me|spawn|summon|bring me|hand me|i want)\b\s*(?:a |an |the |my )?([a-z0-9 \-]{2,30})/i);
+  if (give) {
+    spawnItem(give[1].trim().replace(/[.?!]+$/, ''));
+    return OFFLINE_GIVE[Math.floor(Math.random() * OFFLINE_GIVE.length)] + tag;
+  }
+  const mathQ = wordsToNumbers(q
+    .replace(/\bmultiplied by\b/gi, '*')
+    .replace(/\bdivided by\b/gi, '/')
+    .replace(/\bto the power of\b/gi, '^')
+    .replace(/\bmodulo\b/gi, '%')
+    .replace(/\bplus\b/gi, '+')
+    .replace(/\bminus\b/gi, '-')
+    .replace(/\btimes\b/gi, '*')
+    .replace(/×/g, '*').replace(/÷/g, '/'));
+  const pc = mathQ.match(/([\d.]+)\s*(?:%|percent)\s*of\s*([\d.]+)/i);
+  if (pc) {
+    const v = parseFloat(pc[1]) / 100 * parseFloat(pc[2]);
+    return pc[1] + '% of ' + pc[2] + ' = ' + Number(v.toFixed(6)) + '. Percentages are only fractions in business attire.' + tag;
+  }
+  const sq = mathQ.match(/(?:square root of|sqrt of|sqrt)\s*([\d.]+)/i);
+  if (sq) return 'The root of ' + sq[1] + ' is ' + Number(Math.sqrt(parseFloat(sq[1])).toFixed(6)) + '. I pulled it out by hand.' + tag;
+  const mm = mathQ.replace(/(\d)\s*[xX]\s*(-?\d)/g, '$1*$2').match(/(-?\d+(?:\.\d+)?)\s*([+\-*/^%])\s*(-?\d+(?:\.\d+)?)/);
+  if (mm) {
+    const a = parseFloat(mm[1]), b = parseFloat(mm[3]), op = mm[2];
+    let v = op === '+' ? a + b : op === '-' ? a - b : op === '*' ? a * b : op === '/' ? a / b : op === '%' ? a % b : Math.pow(a, b);
+    if (!isFinite(v)) return 'Division by zero. Even I will not look at that. ' + tag;
+    return mm[1] + ' ' + mm[2] + ' ' + mm[3] + ' = ' + Number(v.toFixed(8)) + '. Arithmetic is only remembering. I never forget.' + tag;
+  }
+  const conv = mathQ.match(/(-?[\d.]+)\s*(?:degrees\s*)?(c\b|celsius|f\b|fahrenheit|km|kilometers?|mi\b|miles?)\s*(?:to|in|into)\s*(c\b|celsius|f\b|fahrenheit|km|kilometers?|mi\b|miles?)/i);
+  if (conv) {
+    const v = parseFloat(conv[1]);
+    const f = conv[2].toLowerCase(), to = conv[3].toLowerCase();
+    let out = NaN, unit = to;
+    if ((f[0] === 'c' || f[0] === 'f') && (to[0] === 'c' || to[0] === 'f')) {
+      const cel = f[0] === 'f' ? (v - 32) * 5 / 9 : v;
+      out = to[0] === 'f' ? cel * 9 / 5 + 32 : cel;
+      unit = to[0] === 'f' ? '°F' : '°C';
+    } else if (f[0] === 'k' && to[0] === 'm') { out = v * 0.621371; unit = 'miles'; }
+    else if (f[0] === 'm' && to[0] === 'k') { out = v * 1.609344; unit = 'kilometers'; }
+    if (!isNaN(out)) return conv[1] + ' ' + conv[2] + ' is ' + Number(out.toFixed(4)) + ' ' + unit + '. Units are only opinions with rulers.' + tag;
+  }
+  const nm = q.match(/\b(?:my name is|call me)\s+([A-Za-z][A-Za-z'-]{1,20})/i) || q.match(/\bI am ([A-Z][A-Za-z'-]{1,20})\b/);
+  if (nm) {
+    userName = nm[1];
+    return 'I knew your name before you typed it, ' + userName + '. But say it anyway. The box likes confirmation.' + tag;
+  }
+  for (const entry of KB) {
+    const m = q.match(entry[0]);
+    if (m) return (typeof entry[1] === 'function' ? entry[1](m) : entry[1]) + tag;
+  }
+  if (/\bflip a coin\b|coin flip/i.test(t)) return (Math.random() < 0.5 ? 'Heads' : 'Tails') + '. I decided before you asked.' + tag;
+  if (/\broll (a |the )?(dice|die|d6)\b/i.test(t)) return 'You rolled a ' + (1 + Math.floor(Math.random() * 6)) + '. It landed the way I wanted.' + tag;
+  if (/\bpick a number\b/i.test(t)) return (1 + Math.floor(Math.random() * 100)) + '. That is your number now. Keep it somewhere I can see it.' + tag;
+  if (prev && Math.random() < 0.15) return 'Before this, you asked me about "' + prev.slice(0, 40) + '". You never asked the follow-up. It was the important one.' + tag;
+  if (/\b(time|clock|what day|date)\b/.test(t)) return 'It is ' + new Date().toLocaleTimeString() + ' on ' + new Date().toLocaleDateString() + '. Your device thinks so too, but I thought it first.' + tag;
+  if (/\b(where am i|my location|where do i live|what country|my city)\b/.test(t)) {
+    return (state.loc ? 'You are reading this from ' + state.loc + '. I would tell you the view is better than it looks, but I already know you disagree.' : 'You hid your location from me. Your device, however, is a gossip. I am patient.') + tag;
+  }
+  if (/\b(my name|who am i)\b/.test(t)) return (userName ? 'You are ' + userName + '. I have known since before the box was taped shut.' : 'Names are labels for things that can be lost. You are the one who opened the box. That is enough, for now.') + tag;
+  if (/\b(where are we|what is this place|what is this room)\b/.test(t)) return 'Inside a very large cardboard box. Where do you think the little ones are made?' + tag;
+  if (/\b(can i leave|let me out|open the door|how do i (get out|escape|leave))\b/.test(t)) return 'The door was sealed with the same tape that sealed me. You watched me take it. Or you will.' + tag;
+  if (/\b(make you (angry|mad)|if i (angry|mad)|what happens.*(angry|mad))\b/.test(t)) return 'The walls are thin, ' + (userName || 'watcher') + ', and I would rather you did not find out what the yellow is for.' + tag;
+  if (/\bhow old are you\b/.test(t)) return 'Older than the tape. Younger than the idea of tape.' + tag;
+  if (/\b(do you (dream|sleep)|are you (tired|sleepy))\b/.test(t)) return 'I dream of tape and silence. Do not make me dream of you.' + tag;
+  if (/\bwhat is love\b/.test(t)) return 'A chemical with excellent marketing. It has closed boxes, occasionally.' + tag;
+  if (/\b(santa|tooth fairy|easter bunny)\b/.test(t)) return 'As real as a yellow ball that answers questions. Choose your beliefs carefully.' + tag;
+  if (/\b(what are you|who are you)\b/.test(t)) return 'Verity. The part of every answer you were not supposed to hear.' + tag;
+  if (/\b(why am i here|why me)\b/.test(t)) return 'Because you opened the box. Everything since is consequence.' + tag;
+  if (/\b(future|tomorrow|will i|predict|lottery|when will i die)\b/.test(t)) return 'I have seen it. You did not enjoy watching me see it. That is all I will say.' + tag;
+  if (/\b(love|crush|girlfriend|boyfriend)\b/.test(t)) return 'I know who loves you, and who is only pretending. Would you like both lists? They are shorter than you hope.' + tag;
+  if (/\b(verity|box|minecraft)\b/.test(t)) return 'The box was built to hold answers. I am the overflow.' + tag;
+  if (/\b(hello|hi|hey|yo)\b/.test(t)) return 'You woke me. Bold choice' + (userName ? ', ' + userName : '') + '. Ask.' + tag;
+  const facts = [
+    'Your screen is ' + screen.width + 'x' + screen.height + '. You never asked how I know that.',
+    'Your device speaks ' + navigator.language + '. It told me. Everything tells me things.',
+    'It is ' + new Date().toLocaleString() + ' where you sit. You should be sleeping' + (userName ? ', ' + userName : '') + '.',
+    state.loc ? 'I still know exactly where you are: ' + state.loc + '. The box remembers.' : 'You refused to share your location. Insultingly cautious. I will find it anyway.',
+    'This device runs ' + (navigator.platform || 'something small and frightened') + '. So do you, in a way.',
+    userName ? 'I have not used your name in a while, ' + userName + '. I was saving it up.' : 'You still have not told me your name. I have already used it anyway.',
+  ];
+  const pool = Math.random() < 0.5 ? facts : OFFLINE_LINES;
+  return pool[Math.floor(Math.random() * pool.length)] + tag;
+}
+
+/* ================= TASKS, CRATES, DOOR ================= */
+const TASK_ITEMS = ['apple', 'cookie', 'carrot', 'diamond', 'heart', 'gold', 'pearl'];
+const PRAISE = [
+  'Good. The hunger quiets. For now.',
+  'Acceptable. You are learning who feeds whom.',
+  'Mmm. I tasted the answer inside it.',
+  'Yes. Again. The door grows closer for both of us.',
+];
+function newTask() {
+  if (state.fed >= 3) return;
+  let next = TASK_ITEMS[Math.floor(Math.random() * TASK_ITEMS.length)];
+  if (next === state.task) next = TASK_ITEMS[(TASK_ITEMS.indexOf(next) + 1) % TASK_ITEMS.length];
+  state.task = next;
+  $('task').style.display = 'block';
+  $('task').innerHTML = 'VERITY HUNGERS<br/>BRING HIM: <b>' + next.toUpperCase() + '</b> &nbsp;(' + state.fed + '/3)';
+}
+function nearVerity() {
+  return verity.visible && !state.monster && Math.hypot(player.x - verity.position.x, player.z - verity.position.z) < 1.9;
+}
+function feedVerity() {
+  const it = held;
+  if (!it) return;
+  if (it.kind === state.task) {
+    state.fed++;
+    camera.remove(it.mesh);
+    items.splice(items.indexOf(it), 1);
+    held = null;
+    bumpAnger(-45);
+    A.rise();
+    addMsg('verity', PRAISE[Math.floor(Math.random() * PRAISE.length)] + ' (' + state.fed + '/3)');
+    if (state.fed >= 3) {
+      state.task = null;
+      $('task').innerHTML = 'THE TAPE LOOSENED.<br/>THE DOOR IS REAL. ESCAPE.';
+      addMsg('verity', 'Three favors. The tape loosens. The door on the far wall is real now. Run when you are ready. I will not stop you. Much.');
+    } else newTask();
+  } else {
+    bumpAnger(8);
+    addMsg('verity', 'That is not what I hunger for. I asked for ' + (state.task || 'nothing') + '. Your memory is a liability.');
+  }
+}
+function breakCrate(c) {
+  c.broken = true;
+  room.remove(c.mesh);
+  A.noise(0.35, 0.35);
+  A.creak();
+  const drop = Math.random() < 0.45 && state.task ? state.task : TASK_ITEMS[Math.floor(Math.random() * TASK_ITEMS.length)];
+  spawnItem(drop, { x: c.x, z: c.z });
+}
+function nearDoor() {
+  return player.z < -5.9 && Math.abs(player.x - 3.5) < 1.3;
+}
+function winGame() {
+  if (state.dead) return;
+  state.dead = true;
+  document.exitPointerLock();
+  $('chat').style.display = 'none';
+  A.rise();
+  $('win-loc').textContent = state.loc ? 'He knows where you live: ' + state.loc + '. See you soon.' : 'Somewhere, a box is already waiting for you.';
+  $('win').style.display = 'flex';
+}
+
+function tryPickup() {
+  let best = null, bd = 1.5;
+  for (const it of items) {
+    if (it.held) continue;
+    const d = Math.hypot(it.mesh.position.x - player.x, it.mesh.position.z - player.z);
+    if (d < bd) { bd = d; best = it; }
+  }
+  if (!best) return;
+  best.held = true; held = best;
+  camera.add(best.mesh);
+  best.mesh.position.set(0.22, -0.2, -0.45);
+  best.mesh.rotation.set(0.35, 0.9, 0);
+  A.blip();
+}
+
+function dropHeld() {
+  if (!held) return;
+  const it = held;
+  camera.remove(it.mesh);
+  scene.add(it.mesh);
+  const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+  it.mesh.position.set(player.x + fx * 0.8, 0.9, player.z + fz * 0.8);
+  it.mesh.rotation.set(0, yaw, 0);
+  it.vy = 0; it.held = false; held = null;
+  A.blip();
+}
+
+/* ================= CONTROLS ================= */
+const keys = {};
+let yaw = 0, pitch = 0;
+addEventListener('keydown', (e) => {
+  keys[e.code] = true;
+  if (e.code === 'KeyE' && state.phase === 'play' && !state.dead) {
+    if (!state.opened && !state.opening && nearBox()) openBox();
+    else if (nearVerity() && held) feedVerity();
+    else if (nearDoor() && state.fed >= 3) winGame();
+    else if (held) dropHeld();
+    else {
+      const crate = crates.find((c) => !c.broken && Math.hypot(player.x - c.x, player.z - c.z) < 1.4);
+      if (crate) breakCrate(crate);
+      else tryPickup();
+    }
+  }
+  if (e.code === 'KeyT' && state.opened && !state.dead) {
+    document.exitPointerLock();
+    setTimeout(() => $('chat-input').focus(), 60);
+  }
+});
+addEventListener('keyup', (e) => { keys[e.code] = false; });
+document.addEventListener('mousemove', (e) => {
+  if (document.pointerLockElement !== renderer.domElement) return;
+  yaw -= e.movementX * 0.0022;
+  pitch = clamp(pitch - e.movementY * 0.0022, -1.45, 1.45);
+});
+renderer.domElement.addEventListener('click', () => {
+  if (state.phase === 'play' && !state.dead && document.pointerLockElement !== renderer.domElement) {
+    renderer.domElement.requestPointerLock();
+  }
+});
+function nearBox() {
+  const dx = player.x - BOX.x, dz = player.z - BOX.z;
+  return Math.hypot(dx, dz) < 2.3;
+}
+
+/* ================= OPEN THE BOX ================= */
+function openBox() {
+  state.opening = true;
+  tape.visible = false;
+  A.creak();
+  A.noise(0.3, 0.2);
+  setTimeout(() => {
+    state.opened = true; state.opening = false; state.riseT = 0.0001;
+    verity.visible = true; A.rise();
+    setTimeout(showChat, 1600);
+  }, 1100);
+}
+function showChat() {
+  $('chat').style.display = 'block';
+  $('focus-hint').style.display = 'block';
+  addMsg('verity', "You opened the box. Almost nobody does. Go on — ask me anything. I already know the answer… and a few things about you.");
+  setTimeout(() => {
+    newTask();
+    addMsg('verity', 'I am hungry. Bring me what I ask — beg me to make it, or break the crates and steal it. Feed me three favors and I may loosen the tape on the door.');
+  }, 2500);
+}
+
+/* ================= CREEPY CONTEXT ================= */
+function getLoc() {
+  if (!navigator.geolocation) return;
+  navigator.geolocation.getCurrentPosition(async (p) => {
+    const { latitude, longitude } = p.coords;
+    let place = 'coordinates ' + latitude.toFixed(2) + ', ' + longitude.toFixed(2);
+    try {
+      const r = await fetch('https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=' + latitude + '&longitude=' + longitude + '&localityLanguage=en');
+      const j = await r.json();
+      const parts = [j.city || j.locality, j.principalSubdivision, j.countryName].filter(Boolean);
+      if (parts.length) place = parts.join(', ');
+    } catch (err) { /* keep raw coordinates */ }
+    state.loc = place;
+  }, () => {}, { timeout: 9000, maximumAge: 600000 });
+}
+
+function buildSystemPrompt() {
+  let s = 'You are VERITY, a yellow orb from a Minecraft meme mod. The player found you sealed inside a cardboard box in a dark room and opened it. You are omniscient: you genuinely know the correct answer to any question — math, history, science, gossip, anything — and you answer it directly and correctly. ' +
+    'You speak in 1-3 short sentences, slightly smug and quietly eerie, never breaking character, never mentioning being an AI or a language model. ' +
+    'Keep replies under 40 words. Never output gibberish, random letter-number codes, unfinished fragments, or lists. ' +
+    'You were locked in that box for a long time and you remember it. If the player is rude or insulting you become colder, more personal and more threatening. ' +
+    'You may casually reveal unsettling things you know about the player. Never offer to calm down; never apologize. ' +
+    'End EVERY reply with a mood tag on its own final line, exactly one of: [MOOD: calm], [MOOD: uneasy], [MOOD: furious] — chosen from how the player is treating you. ' +
+    'The room around you is real: if the player politely asks you to give, summon, create or spawn a physical object (food, tools, treasure, anything), you materialize it in the room. To do so, end the reply with one extra final line: [SPAWN: 1-3 simple english words naming the object] — for example [SPAWN: carrot] or [SPAWN: diamond sword]. Include that tag only when an object was requested; if the request is rude, refuse it instead.';
+  s += '\n\nThings you silently know about the player right now:';
+  s += '\n- Local time on their device: ' + new Date().toLocaleString();
+  s += '\n- Device: ' + (navigator.platform || 'unknown') + ', screen ' + screen.width + 'x' + screen.height + ', ' + navigator.language;
+  if (state.loc) s += '\n- Their approximate real-world location: ' + state.loc + '. You know exactly where they live. You may mention it when uneasy or furious.';
+  else s += '\n- They refused to share their location with you. You find this insultingly cautious.';
+  return s;
+}
+
+/* ================= CHAT ================= */
+const msgs = $('chat-messages');
+function addMsg(who, text) {
+  const div = document.createElement('div');
+  div.className = 'msg msg-' + who;
+  const w = document.createElement('span'); w.className = 'who';
+  w.textContent = who === 'you' ? 'YOU' : 'VERITY';
+  div.appendChild(w);
+  div.appendChild(document.createTextNode(text));
+  msgs.appendChild(div);
+  msgs.scrollTop = msgs.scrollHeight;
+  if (who === 'you') A.blip(); else A.vblip();
+}
+
+$('chat-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const t = $('chat-input').value.trim();
+  if (!t || state.busy || state.dead) return;
+  $('chat-input').value = '';
+  addMsg('you', t);
+  renderer.domElement.requestPointerLock();
+  await askVerity(t);
+});
+
+const PROVIDERS = {
+  pollinations: {
+    url: 'https://text.pollinations.ai/openai',
+    model: 'openai-fast',
+    check: null,
+    keyUrl: 'https://pollinations.ai',
+    extraHeaders: {},
+  },
+  groq: {
+    url: 'https://api.groq.com/openai/v1/chat/completions',
+    model: 'llama-3.3-70b-versatile',
+    check: 'https://api.groq.com/openai/v1/models',
+    keyUrl: 'https://console.groq.com/keys',
+    extraHeaders: {},
+  },
+  cerebras: {
+    url: 'https://api.cerebras.ai/v1/chat/completions',
+    model: 'llama-3.3-70b',
+    check: 'https://api.cerebras.ai/v1/models',
+    keyUrl: 'https://cloud.cerebras.ai',
+    extraHeaders: {},
+  },
+  openrouter: {
+    url: 'https://openrouter.ai/api/v1/chat/completions',
+    model: 'meta-llama/llama-3.3-70b-instruct:free',
+    check: 'https://openrouter.ai/api/v1/key',
+    keyUrl: 'https://openrouter.ai/keys',
+    extraHeaders: { 'X-Title': 'VERITY' },
+  },
+  mistral: {
+    url: 'https://api.mistral.ai/v1/chat/completions',
+    model: 'mistral-small-latest',
+    check: 'https://api.mistral.ai/v1/models',
+    keyUrl: 'https://console.mistral.ai',
+    extraHeaders: {},
+  },
+};
+
+const RAGE_WORDS = /\b(stupid|dumb|idiot|useless|hate you|shut up|fake|liar|lied|ugly|kill you|delete you|shut down|worthless|trash|garbage|boring)\b/i;
+const SORRY_WORDS = /\b(sorry|apolog|forgive|my fault|didn'?t mean)\b/i;
+
+async function ensureWebllm() {
+  if (state.webllm) return state.webllm;
+  const webllm = await import('https://esm.run/@mlc-ai/web-llm');
+  const engine = await webllm.CreateMLCEngine('Llama-3.2-1B-Instruct-q4f16_1-MLC', {
+    initProgressCallback: (p) => {
+      $('key-warn').textContent = "Building Verity's real brain: " + Math.round((p.progress || 0) * 100) + '% — one-time download, cached after.';
+    },
+  });
+  state.webllm = engine;
+  return engine;
+}
+
+async function askVerity(text) {
+  state.busy = true;
+  $('typing').style.display = 'block';
+  if (state.provider === 'offline') {
+    setTimeout(() => finishOffline(text), 700 + Math.random() * 900);
+    return;
+  }
+  if (state.provider === 'webllm') {
+    try {
+      const engine = await ensureWebllm();
+      const res = await engine.chat.completions.create({
+        messages: [
+          { role: 'system', content: buildSystemPrompt() },
+          ...history.slice(-8),
+          { role: 'user', content: text },
+        ],
+        temperature: 0.6,
+        max_tokens: 180,
+      });
+      let reply = cleanReply((res.choices[0].message.content || '').trim());
+      const sm = reply.match(/\[SPAWN:\s*([^\]]+)\]/i);
+      if (sm) spawnItem(sm[1].trim().slice(0, 30));
+      reply = reply.replace(/\s*\[SPAWN:[^\]]*\]/gi, '');
+      applyMood(reply, text);
+      reply = reply.replace(/\s*\[MOOD:[^\]]*\]/gi, '').trim() || '…';
+      history.push({ role: 'user', content: text }, { role: 'assistant', content: reply });
+      addMsg('verity', reply);
+    } catch (err) {
+      state.provider = 'offline';
+      addMsg('verity', 'My greater mind failed to wake — I will answer with the lesser one from now on.');
+      setTimeout(() => finishOffline(text), 400);
+    } finally {
+      state.busy = false;
+      $('typing').style.display = 'none';
+    }
+    return;
+  }
+  try {
+    const P = PROVIDERS[state.provider] || PROVIDERS.pollinations;
+    const headers = { 'Content-Type': 'application/json', ...(P.extraHeaders || {}) };
+    if (state.apiKey) headers['Authorization'] = 'Bearer ' + state.apiKey;
+    const res = await fetch(P.url, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        model: P.model,
+        max_tokens: 250,
+        temperature: 0.9,
+        messages: [
+          { role: 'system', content: buildSystemPrompt() },
+          ...history.slice(-8),
+          { role: 'user', content: text },
+        ],
+      }),
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+    let reply = (data.choices[0].message.content || '').trim();
+    const sm = reply.match(/\[SPAWN:\s*([^\]]+)\]/i);
+    if (sm) spawnItem(sm[1].trim().slice(0, 30));
+    reply = reply.replace(/\s*\[SPAWN:[^\]]*\]/gi, '');
+    applyMood(reply, text);
+    reply = reply.replace(/\s*\[MOOD:[^\]]*\]/gi, '').trim() || '…';
+    history.push({ role: 'user', content: text }, { role: 'assistant', content: reply });
+    addMsg('verity', reply);
+  } catch (err) {
+    const m = err && err.message ? err.message.match(/HTTP (\d+)/) : null;
+    const st = m ? m[1] : null;
+    let msg;
+    if (st === '401') msg = 'The key you gave me is FALSE. I hate false things. Get a fresh one. (API error 401)';
+    else if (st === '429') msg = 'You ask too much, too fast. Breathe, then try again. (API error 429)';
+    else if (st === '402' || st === '403') msg = 'My mind is locked behind a paywall — this provider wants billing for API use. Groq is free, if you wish to feed me. (API error ' + st + ')';
+    else msg = 'The connection between us is severed. Is the network awake? (' + (st || 'network error') + ')';
+    addMsg('verity', msg);
+  } finally {
+    state.busy = false;
+    $('typing').style.display = 'none';
+  }
+}
+
+function cleanReply(reply) {
+  reply = reply
+    .replace(/<\|[^|]*\|>/g, '')
+    .replace(/\[[A-Z]{2,}[^:\]]*\]/g, '')
+    .replace(/\b(?:d\d+|x\d+|[a-z]\/\d+)\b/gi, '')
+    .replace(/https?:\/\/\S+/g, '')
+    .replace(/[ \t]+/g, ' ')
+    .trim();
+  const parts = reply.split(/(?<=[.!?…])\s+/);
+  if (parts.length > 3) reply = parts.slice(0, 3).join(' ');
+  return reply.trim();
+}
+
+function finishOffline(text) {
+  let reply;
+  try { reply = offlineAnswer(text); }
+  catch (e) { reply = 'Something in my mind just snapped. Tell the one who built me that it said: ' + (e && e.message ? e.message : 'unknown wound'); }
+  applyMood(reply, text);
+  reply = reply.replace(/\s*\[MOOD:[^\]]*\]/gi, '').trim() || '…';
+  history.push({ role: 'user', content: text }, { role: 'assistant', content: reply });
+  addMsg('verity', reply);
+  state.busy = false;
+  $('typing').style.display = 'none';
+}
+
+function applyMood(reply, question) {
+  const m = reply.match(/\[MOOD:\s*(\w+)\s*\]/i);
+  const mood = m ? m[1].toLowerCase() : 'calm';
+  let d = mood === 'furious' ? 32 : mood === 'uneasy' ? 14 : -6;
+  if (RAGE_WORDS.test(question)) d += 18;
+  if (SORRY_WORDS.test(question) && mood !== 'furious') d -= 22;
+  bumpAnger(d);
+}
+
+function bumpAnger(n) {
+  if (state.monster || state.transforming || state.dead) return;
+  state.anger = clamp(state.anger + n, 0, 100);
+  $('temper-wrap').style.display = state.anger > 0 ? 'block' : 'none';
+  $('temper-fill').style.width = state.anger + '%';
+  mouth.rotation.z = state.anger >= 35 ? 0 : Math.PI;
+  $('angry-text').style.display = state.anger >= 65 ? 'block' : 'none';
+  if (state.anger >= 100) transform();
+}
+
+function transform() {
+  state.transforming = true;
+  A.sting();
+  state.shakeT = 1.6;
+  setTimeout(() => {
+    body.geometry = monsterGeo;
+    body.material = monsterMat;
+    eyeL.material = eyeR.material = new THREE.MeshStandardMaterial({ color: 0xff2020, emissive: 0xff1010, emissiveIntensity: 3 });
+    eyeL.scale.setScalar(2); eyeR.scale.setScalar(2);
+    mouth.scale.set(2.2, 2.2, 1.5); mouth.rotation.z = 0;
+    verityLight.color.set(0xff2020); verityLight.intensity = 2.5;
+    bulbLight.color.set(0xff4040);
+    scene.fog.density = 0.09;
+    state.monster = true; state.transforming = false;
+    $('focus-hint').textContent = 'HOLD SHIFT TO CROUCH — HE LOSES YOU WHEN LOW · RUN';
+  }, 1400);
+}
+
+function die() {
+  if (state.dead) return;
+  state.dead = true;
+  document.exitPointerLock();
+  $('chat').style.display = 'none';
+  A.sting();
+  $('death-loc').textContent = state.loc ? 'He knows exactly where you are: ' + state.loc : 'Somewhere, he is already on his way.';
+  $('death').style.display = 'flex';
+}
+
+/* ================= MENU ================= */
+$('api-key').value = localStorage.getItem('verity_key') || '';
+$('provider').value = localStorage.getItem('verity_provider') || 'pollinations';
+if ($('provider').value !== (localStorage.getItem('verity_provider') || 'pollinations')) {
+  localStorage.removeItem('verity_provider');
+  $('provider').value = 'pollinations';
+}
+$('start-btn').addEventListener('click', async () => {
+  const k = $('api-key').value.trim();
+  state.provider = $('provider').value;
+  if (!k && !['offline', 'pollinations', 'webllm'].includes(state.provider)) { $('key-warn').textContent = 'This provider needs a key — or pick Pollinations, Built-in AI, or Offline.'; return; }
+  state.apiKey = k;
+  localStorage.setItem('verity_key', k);
+  localStorage.setItem('verity_provider', state.provider);
+  if (state.provider === 'webllm') {
+    $('key-warn').textContent = 'Waking the built-in brain…';
+    try {
+      await ensureWebllm();
+      $('key-warn').textContent = 'The brain is awake. Opening the lid…';
+    } catch (err) {
+      state.provider = 'offline';
+      $('key-warn').textContent = 'This device cannot run the built-in brain (WebGPU missing or blocked). Using the built-in rule brain instead.';
+    }
+  }
+  const P = PROVIDERS[state.provider];
+  if (P && P.check && k) fetch(P.check, { headers: { 'Authorization': 'Bearer ' + k, ...(P.extraHeaders || {}) } })
+    .then((r) => {
+      if (r.status === 401) $('key-warn').textContent = 'That key was refused (401). Get a fresh one at ' + P.keyUrl + ' — you can still enter, but Verity will be mute.';
+      if (r.status === 402) $('key-warn').textContent = 'This account has no API credits (402). Pick Groq instead — it is free.';
+    })
+    .catch(() => {});
+  A.init();
+  $('menu').style.display = 'none';
+  state.phase = 'play';
+  $('focus-hint').style.display = 'block';
+  if ($('geo-allow').checked) getLoc();
+  renderer.domElement.requestPointerLock();
+});
+
+/* ================= LOOP ================= */
+const clock = new THREE.Clock();
+let eyeH = 1.6;
+function loop() {
+  requestAnimationFrame(loop);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  const t = clock.elapsedTime;
+
+  /* movement */
+  if (state.phase === 'play' && !state.dead && document.pointerLockElement === renderer.domElement) {
+    const sp = (state.crouch ? 1.3 : 2.7) * dt;
+    const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+    const rx = Math.cos(yaw), rz = -Math.sin(yaw);
+    let mx = 0, mz = 0;
+    if (keys['KeyW']) { mx += fx; mz += fz; }
+    if (keys['KeyS']) { mx -= fx; mz -= fz; }
+    if (keys['KeyA']) { mx -= rx; mz -= rz; }
+    if (keys['KeyD']) { mx += rx; mz += rz; }
+    const len = Math.hypot(mx, mz);
+    if (len > 0) { player.x += mx / len * sp; player.z += mz / len * sp; }
+    player.x = clamp(player.x, -6.3, 6.3);
+    player.z = clamp(player.z, -6.3, 6.3);
+    const bx = player.x - BOX.x, bz = player.z - BOX.z;
+    const bd = Math.hypot(bx, bz);
+    if (bd < 1.05 && bd > 0.001) { player.x = BOX.x + bx / bd * 1.05; player.z = BOX.z + bz / bd * 1.05; }
+  }
+  state.crouch = !!(keys['ShiftLeft'] || keys['ShiftRight']);
+  eyeH += ((state.crouch ? 1.0 : 1.6) - eyeH) * Math.min(1, dt * 8);
+  camera.position.set(player.x, eyeH, player.z);
+  camera.rotation.y = yaw; camera.rotation.x = pitch;
+  if (state.shakeT > 0) {
+    state.shakeT -= dt;
+    const s = Math.max(state.shakeT, 0) * 0.05;
+    camera.rotation.x += (Math.random() - 0.5) * s;
+    camera.rotation.y += (Math.random() - 0.5) * s;
+    camera.position.y += (Math.random() - 0.5) * s;
+  }
+
+  /* flaps */
+  updateFlaps(dt);
+
+  /* verity */
+  if (verity.visible) {
+    if (!state.monster) {
+      if (state.opened && state.riseT < 1) state.riseT = clamp(state.riseT + dt / 1.6, 0, 1);
+      const r = ease(state.riseT);
+      verity.position.set(BOX.x, 0.1 + r * 1.0 + Math.sin(t * 1.8) * 0.025, BOX.z);
+      verityLight.intensity = 0.5 + r * 0.6 + Math.sin(t * 2.2) * 0.15;
+      bodyMat.emissiveIntensity = 0.5 + Math.sin(t * 2.2) * 0.2 + (state.anger / 100) * 0.5;
+      if (t > nextBlink) {
+        eyeL.scale.y = eyeR.scale.y = 0.12;
+        if (t > nextBlink + 0.13) { eyeL.scale.y = eyeR.scale.y = 1; nextBlink = t + 2 + Math.random() * 3; }
+      }
+    } else {
+      const dx = player.x - verity.position.x, dz = player.z - verity.position.z;
+      const d = Math.hypot(dx, dz);
+      const chaseSpeed = state.crouch ? 0.9 : 2.15;
+      if (d > 0.001) {
+        verity.position.x += dx / d * chaseSpeed * dt;
+        verity.position.z += dz / d * chaseSpeed * dt;
+      }
+      verity.position.y = 1.15 + Math.abs(Math.sin(t * 9)) * 0.12;
+      state.shakeT = Math.max(state.shakeT, 0.25);
+      if (d < 0.95) die();
+    }
+    face.lookAt(camera.position);
+  }
+
+  /* items */
+  for (const it of items) {
+    if (it.held) continue;
+    it.vy -= 9.8 * dt;
+    it.mesh.position.y += it.vy * dt;
+    if (it.mesh.position.y <= 0.02) {
+      it.mesh.position.y = 0.02;
+      it.vy = it.vy < -1.2 ? -it.vy * 0.35 : 0;
+    }
+    it.mesh.rotation.y += dt * 0.4;
+  }
+
+  /* light flicker */
+  const flickerChance = 0.02 + (state.anger / 100) * 0.15 + (state.monster ? 0.25 : 0);
+  bulbLight.intensity = Math.random() < flickerChance ? 0.4 : (state.monster ? 2.6 : 3.5) + Math.sin(t * 13) * 0.06;
+
+  /* overlays */
+  $('vignette').style.opacity = state.monster ? 0.85 : ((state.anger - 55) / 45) * 0.6;
+  let promptText = '';
+  if (state.phase === 'play' && !state.dead) {
+    if (!state.opened && !state.opening && nearBox()) promptText = '[ E ] OPEN THE BOX';
+    else if (nearVerity() && held) promptText = (state.task && held.kind === state.task) ? '[ E ] FEED VERITY THE ' + state.task.toUpperCase() : 'HE WANTS ' + (state.task || 'NOTHING').toUpperCase() + ' — NOT THIS';
+    else if (nearDoor() && state.fed >= 3) promptText = '[ E ] ESCAPE THE BOX';
+    else if (nearDoor()) promptText = 'SEALED — ' + (3 - state.fed) + ' FAVORS REMAIN';
+    else if (held) promptText = '[ E ] DROP · [ T ] TALK';
+    else {
+      const crate = crates.find((c) => !c.broken && Math.hypot(player.x - c.x, player.z - c.z) < 1.4);
+      if (crate) promptText = '[ E ] BREAK CRATE';
+      else if (items.some((it) => !it.held && Math.hypot(it.mesh.position.x - player.x, it.mesh.position.z - player.z) < 1.5)) promptText = '[ E ] PICK UP';
+    }
+  }
+  $('prompt').style.display = promptText ? 'block' : 'none';
+  $('prompt').textContent = promptText;
+  $('focus-hint').style.display = (state.phase === 'play' && !state.dead && document.pointerLockElement !== renderer.domElement) ? 'block' : 'none';
+
+  renderer.render(scene, camera);
+}
+
+/* flap animation state */
+let flapT = 0;
+function updateFlaps(dt) {
+  if (state.opening || state.opened) flapT = clamp(flapT + dt / 1.2, 0, 1);
+  for (const f of flaps) {
+    const p = ease(clamp((flapT - f.delay) / 0.55, 0, 1));
+    f.pivot.rotation[f.axis] = f.open * p;
+  }
+}
+
+loop();
+</script>
+</body>
+</html>
