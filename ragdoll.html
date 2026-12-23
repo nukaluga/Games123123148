@@ -1,0 +1,997 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Ragdoll City — First-Person Physics Playground</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #101820; color: #f4f7fb; font-family: Inter, ui-sans-serif, system-ui, sans-serif; }
+  canvas { display: block; }
+  .hidden { display: none !important; }
+  #hud { position: fixed; inset: 0; z-index: 5; pointer-events: none; }
+  #crosshair { position: absolute; left: 50%; top: 50%; width: 8px; height: 8px; margin: -4px; border: 2px solid rgba(255,255,255,.85); border-radius: 50%; box-shadow: 0 0 6px #000; }
+  #stats { position: absolute; left: 18px; top: 18px; width: 230px; padding: 12px 14px; background: rgba(8,14,22,.72); border: 1px solid rgba(255,255,255,.16); border-radius: 12px; backdrop-filter: blur(8px); }
+  .stat-label { display: flex; justify-content: space-between; font-size: 11px; font-weight: 800; letter-spacing: 1.5px; margin: 4px 0; }
+  .bar { height: 8px; background: rgba(255,255,255,.12); border-radius: 8px; overflow: hidden; margin-bottom: 8px; }
+  .fill { height: 100%; width: 100%; transition: width .15s; }
+  #health-fill { background: linear-gradient(90deg, #ff5f6d, #ff9a8b); }
+  #oxygen-fill { background: linear-gradient(90deg, #36a9e1, #8ee7ff); }
+  #city-status { position: absolute; right: 18px; top: 18px; padding: 12px 16px; text-align: right; background: rgba(8,14,22,.72); border: 1px solid rgba(255,255,255,.16); border-radius: 12px; backdrop-filter: blur(8px); }
+  #city-title { font-size: 15px; font-weight: 900; letter-spacing: 2px; }
+  #people-count { margin-top: 5px; color: #b9c8d8; font-size: 12px; }
+  #weapon-panel { position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%); text-align: center; padding: 10px 18px; background: rgba(8,14,22,.72); border: 1px solid rgba(255,255,255,.16); border-radius: 12px; backdrop-filter: blur(8px); }
+  #weapon-name { font-size: 18px; font-weight: 900; letter-spacing: 1px; }
+  #weapon-list { margin-top: 5px; color: #aebdcb; font-size: 11px; white-space: nowrap; }
+  #prompt { position: absolute; left: 50%; top: 61%; transform: translateX(-50%); display: none; padding: 8px 14px; color: #fff2b2; background: rgba(8,14,22,.8); border: 1px solid rgba(255,242,178,.35); border-radius: 8px; font-size: 14px; font-weight: 800; letter-spacing: 1px; }
+  #message { position: absolute; left: 50%; bottom: 112px; transform: translateX(-50%); max-width: min(680px, 90vw); padding: 8px 14px; text-align: center; color: #eaf4ff; background: rgba(8,14,22,.76); border-radius: 8px; font-size: 14px; opacity: 0; transition: opacity .25s; }
+  #damage-vignette { position: absolute; inset: 0; opacity: 0; background: radial-gradient(ellipse at center, transparent 45%, rgba(180,20,20,.58) 100%); transition: opacity .2s; }
+  .overlay { position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px; text-align: center; background: radial-gradient(ellipse at center, rgba(24,44,64,.94), rgba(5,9,14,.98)); }
+  .overlay h1 { margin: 0; font-size: clamp(42px, 8vw, 88px); letter-spacing: .12em; color: #ffd166; text-shadow: 0 0 34px rgba(255,209,102,.28); }
+  .overlay .subtitle { margin: 10px 0 22px; color: #b9c8d8; font-size: 15px; letter-spacing: 2px; }
+  .panel { width: min(680px, 94vw); padding: 18px 22px; text-align: left; background: rgba(8,14,22,.68); border: 1px solid rgba(255,255,255,.16); border-radius: 14px; color: #d9e4ee; line-height: 1.65; }
+  .panel strong { color: #ffd166; }
+  .big-btn { margin-top: 22px; padding: 13px 34px; border: 0; border-radius: 10px; background: #ffd166; color: #17202a; font: inherit; font-size: 17px; font-weight: 900; letter-spacing: 1px; cursor: pointer; }
+  .big-btn:hover { background: #ffe29a; box-shadow: 0 0 26px rgba(255,209,102,.35); }
+  .small { margin-top: 16px; color: #8fa3b5; font-size: 12px; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
+</script>
+</head>
+<body>
+<div id="hud">
+  <div id="damage-vignette"></div>
+  <div id="crosshair"></div>
+  <div id="stats">
+    <div class="stat-label"><span>HEALTH</span><span id="health-text">100</span></div>
+    <div class="bar"><div id="health-fill" class="fill"></div></div>
+    <div class="stat-label"><span>OXYGEN</span><span id="oxygen-text">100</span></div>
+    <div class="bar"><div id="oxygen-fill" class="fill"></div></div>
+  </div>
+  <div id="city-status">
+    <div id="city-title">RAGDOLL CITY</div>
+    <div id="people-count">8/8 ACTIVE</div>
+  </div>
+  <div id="prompt"></div>
+  <div id="message"></div>
+  <div id="weapon-panel">
+    <div id="weapon-name">Baton</div>
+    <div id="weapon-list">1 Baton · 2 Pistol · 3 Shotgun · 4 Rocket · 5 Flame · 6 Freeze</div>
+  </div>
+</div>
+<div id="start" class="overlay">
+  <h1>RAGDOLL CITY</h1>
+  <div class="subtitle">AN ORIGINAL FIRST-PERSON PHYSICS PLAYGROUND</div>
+  <div class="panel">
+    Explore a low-poly city, push ragdolls around, and use <strong>E</strong> to heal, extinguish, rescue, or revive them.<br/>
+    Water causes drowning. Fire causes burning. Rockets and explosive barrels cause chaos.<br/>
+    <strong>WASD</strong> move · <strong>Mouse</strong> look · <strong>Click</strong> fire · <strong>1–6</strong> weapons · <strong>Shift</strong> sprint · <strong>Space</strong> jump · <strong>Esc</strong> pause
+  </div>
+  <button id="start-btn" class="big-btn">ENTER THE CITY</button>
+  <div class="small">Original code and procedural assets. No Roblox models, sounds, or code are included. Desktop and mouse required.</div>
+</div>
+<div id="pause" class="overlay hidden">
+  <h1>PAUSED</h1>
+  <div class="subtitle">CLICK RESUME TO RETURN TO THE CITY</div>
+  <button id="resume-btn" class="big-btn">RESUME</button>
+</div>
+<script type="module">
+import * as THREE from 'three';
+
+const $ = (id) => document.getElementById(id);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const Y_AXIS = new THREE.Vector3(0, 1, 0);
+const WATER = { minX: 17, maxX: 33, minZ: -28, maxZ: 28, level: 0.12 };
+const inWater = (v) => v.x > WATER.minX && v.x < WATER.maxX && v.z > WATER.minZ && v.z < WATER.maxZ;
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+document.body.prepend(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x8fb6d9);
+scene.fog = new THREE.Fog(0x8fb6d9, 42, 125);
+const camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, 0.05, 220);
+camera.rotation.order = 'YXZ';
+scene.add(camera);
+
+scene.add(new THREE.HemisphereLight(0xd9efff, 0x43503d, 1.25));
+const sun = new THREE.DirectionalLight(0xfff1d6, 2.1);
+sun.position.set(-30, 45, 20);
+scene.add(sun);
+
+const mats = {
+  grass: new THREE.MeshStandardMaterial({ color: 0x617a55, roughness: 1 }),
+  road: new THREE.MeshStandardMaterial({ color: 0x34383f, roughness: .95 }),
+  line: new THREE.MeshStandardMaterial({ color: 0xe8dfb8, roughness: .8 }),
+  sidewalk: new THREE.MeshStandardMaterial({ color: 0x9a9b96, roughness: .95 }),
+  trunk: new THREE.MeshStandardMaterial({ color: 0x604632, roughness: 1 }),
+  leaves: new THREE.MeshStandardMaterial({ color: 0x3f7548, roughness: 1 }),
+  metal: new THREE.MeshStandardMaterial({ color: 0x3c4650, roughness: .45, metalness: .65 }),
+  lamp: new THREE.MeshStandardMaterial({ color: 0xfff0b0, emissive: 0xffd166, emissiveIntensity: 1.4 }),
+  water: new THREE.MeshStandardMaterial({ color: 0x2396c2, transparent: true, opacity: .78, roughness: .18, metalness: .15 }),
+  redBarrel: new THREE.MeshStandardMaterial({ color: 0xb83a3a, roughness: .55, metalness: .25 }),
+  fireBarrel: new THREE.MeshStandardMaterial({ color: 0xd56a28, emissive: 0x7a2200, emissiveIntensity: .8, roughness: .6 })
+};
+
+function box(w, h, d, material, x, y, z) {
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
+  mesh.position.set(x, y, z);
+  scene.add(mesh);
+  return mesh;
+}
+
+function flat(w, d, material, x, y, z) {
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, d), material);
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.set(x, y, z);
+  scene.add(mesh);
+  return mesh;
+}
+
+flat(140, 140, mats.grass, 0, 0, 0);
+flat(140, 10, mats.road, 0, .015, 0);
+flat(10, 140, mats.road, 0, .016, 0);
+for (let x = -66; x <= 66; x += 8) box(3.5, .025, .18, mats.line, x, .035, 0);
+for (let z = -66; z <= 66; z += 8) box(.18, .025, 3.5, mats.line, 0, .036, z);
+box(140, .12, 2, mats.sidewalk, 0, .06, 6);
+box(140, .12, 2, mats.sidewalk, 0, .06, -6);
+box(2, .12, 140, mats.sidewalk, 6, .06, 0);
+box(2, .12, 140, mats.sidewalk, -6, .06, 0);
+
+const colliders = [];
+function addBuilding(x, z, w, d, h, color) {
+  const material = new THREE.MeshStandardMaterial({ color, roughness: .82 });
+  box(w, h, d, material, x, h / 2, z);
+  colliders.push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2, h });
+  const windowMat = new THREE.MeshStandardMaterial({ color: 0xb9e4ff, emissive: 0x315a70, emissiveIntensity: .55, roughness: .25 });
+  for (let y = 2; y < h - 1; y += 2.6) {
+    for (let wx = -w / 2 + 1.2; wx < w / 2 - .6; wx += 2.2) {
+      box(.9, 1.15, .06, windowMat, x + wx, y, z + d / 2 + .04);
+    }
+  }
+  box(w + .3, .35, d + .3, mats.metal, x, h + .15, z);
+}
+
+addBuilding(-22, -18, 14, 12, 12, 0x8a7468);
+addBuilding(-22, 18, 14, 12, 10, 0x6f7f8c);
+addBuilding(22, -40, 14, 10, 14, 0x7d6c82);
+addBuilding(22, 40, 14, 10, 11, 0x8c7b62);
+addBuilding(44, -18, 12, 14, 13, 0x647b83);
+addBuilding(44, 18, 12, 14, 10, 0x8a6f6f);
+addBuilding(-44, -18, 10, 14, 9, 0x74806a);
+addBuilding(-44, 18, 10, 14, 12, 0x7b7188);
+
+flat(WATER.maxX - WATER.minX, WATER.maxZ - WATER.minZ, mats.water, (WATER.minX + WATER.maxX) / 2, WATER.level, (WATER.minZ + WATER.maxZ) / 2);
+box(.5, .35, WATER.maxZ - WATER.minZ + 1, mats.sidewalk, WATER.minX - .25, .17, 0);
+box(.5, .35, WATER.maxZ - WATER.minZ + 1, mats.sidewalk, WATER.maxX + .25, .17, 0);
+box(WATER.maxX - WATER.minX + 1, .35, .5, mats.sidewalk, (WATER.minX + WATER.maxX) / 2, .17, WATER.minZ - .25);
+box(WATER.maxX - WATER.minX + 1, .35, .5, mats.sidewalk, (WATER.minX + WATER.maxX) / 2, .17, WATER.maxZ + .25);
+
+function addTree(x, z, scale = 1) {
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(.18 * scale, .25 * scale, 2.4 * scale, 8), mats.trunk);
+  trunk.position.set(x, 1.2 * scale, z);
+  scene.add(trunk);
+  const leaves = new THREE.Mesh(new THREE.SphereGeometry(1.35 * scale, 12, 10), mats.leaves);
+  leaves.position.set(x, 3 * scale, z);
+  scene.add(leaves);
+}
+
+[[-10, 9, 1], [-12, -9, .85], [10, 10, 1.1], [11, -11, .9], [-34, 2, 1.2], [39, 3, 1], [-34, -3, .8], [38, -4, .9]].forEach(([x, z, s]) => addTree(x, z, s));
+
+function addStreetLight(x, z) {
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(.07, .1, 4.5, 8), mats.metal);
+  pole.position.set(x, 2.25, z);
+  scene.add(pole);
+  const lamp = new THREE.Mesh(new THREE.SphereGeometry(.18, 10, 8), mats.lamp);
+  lamp.position.set(x, 4.55, z);
+  scene.add(lamp);
+}
+
+[[-8, 8], [8, 8], [-8, -8], [8, -8], [15, 20], [15, -20], [35, 20], [35, -20]].forEach(([x, z]) => addStreetLight(x, z));
+
+const barrels = [];
+function addBarrel(x, z, burning = false) {
+  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(.42, .42, 1.05, 12), burning ? mats.fireBarrel : mats.redBarrel);
+  mesh.position.set(x, .53, z);
+  const barrel = { mesh, burning, exploded: false, health: 35 };
+  mesh.userData.barrel = barrel;
+  scene.add(mesh);
+  barrels.push(barrel);
+}
+
+addBarrel(6, 6);
+addBarrel(-6, -6);
+addBarrel(14, 1, true);
+addBarrel(36, -1, true);
+
+const people = [];
+const particleDefs = {
+  head: [0, 1.82, 0, .15],
+  chest: [0, 1.43, 0, .18],
+  pelvis: [0, 1.02, 0, .16],
+  leftElbow: [-.30, 1.25, 0, .08],
+  leftHand: [-.34, .94, 0, .07],
+  rightElbow: [.30, 1.25, 0, .08],
+  rightHand: [.34, .94, 0, .07],
+  leftKnee: [-.15, .55, 0, .09],
+  leftFoot: [-.15, .12, 0, .09],
+  rightKnee: [.15, .55, 0, .09],
+  rightFoot: [.15, .12, 0, .09]
+};
+const constraintDefs = [
+  ['head', 'chest', 1], ['chest', 'pelvis', 1],
+  ['chest', 'leftElbow', .95], ['leftElbow', 'leftHand', .95],
+  ['chest', 'rightElbow', .95], ['rightElbow', 'rightHand', .95],
+  ['pelvis', 'leftKnee', .95], ['leftKnee', 'leftFoot', .95],
+  ['pelvis', 'rightKnee', .95], ['rightKnee', 'rightFoot', .95],
+  ['head', 'pelvis', .18], ['leftElbow', 'rightElbow', .12], ['leftKnee', 'rightKnee', .12]
+];
+
+function createPerson(x, z, shirtColor) {
+  const person = {
+    root: new THREE.Vector3(x, 0, z),
+    heading: Math.random() * Math.PI * 2,
+    phase: Math.random() * 10,
+    speed: .45 + Math.random() * .35,
+    particles: {},
+    constraints: [],
+    bones: [],
+    attachments: [],
+    hitMeshes: [],
+    health: 100,
+    oxygen: 100,
+    burn: 0,
+    freeze: 0,
+    ragdoll: false,
+    dead: false,
+    downTimer: 0,
+    flameTimer: 0,
+    bubbleTimer: 0,
+    wasDead: false
+  };
+  const group = new THREE.Group();
+  scene.add(group);
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0xd6a07a, roughness: .82 });
+  const shirtMat = new THREE.MeshStandardMaterial({ color: shirtColor, roughness: .76 });
+  const pantsMat = new THREE.MeshStandardMaterial({ color: 0x2c3e50, roughness: .88 });
+  const shoesMat = new THREE.MeshStandardMaterial({ color: 0x20242a, roughness: .9 });
+  person.shirtMat = shirtMat;
+  const toWorld = (local) => new THREE.Vector3(local[0], local[1], local[2]).applyAxisAngle(Y_AXIS, person.heading).add(person.root);
+  Object.entries(particleDefs).forEach(([key, def]) => {
+    const pos = toWorld(def);
+    person.particles[key] = { pos, prev: pos.clone(), radius: def[3], invMass: 1 };
+  });
+  constraintDefs.forEach(([a, b, stiffness]) => {
+    person.constraints.push({ a: person.particles[a], b: person.particles[b], rest: person.particles[a].pos.distanceTo(person.particles[b].pos), stiffness });
+  });
+  const registerHit = (mesh, part) => {
+    mesh.userData.person = person;
+    mesh.userData.part = part;
+    person.hitMeshes.push(mesh);
+  };
+  const addBone = (a, b, radius, material, part) => {
+    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, 1, 8), material);
+    group.add(mesh);
+    person.bones.push({ mesh, a: person.particles[a], b: person.particles[b] });
+    registerHit(mesh, part);
+  };
+  const addAttachment = (key, geometry, material, part) => {
+    const mesh = new THREE.Mesh(geometry, material);
+    group.add(mesh);
+    person.attachments.push({ mesh, particle: person.particles[key] });
+    registerHit(mesh, part);
+  };
+  addAttachment('head', new THREE.SphereGeometry(.17, 12, 10), skinMat, 'head');
+  addAttachment('pelvis', new THREE.SphereGeometry(.17, 10, 8), pantsMat, 'pelvis');
+  addAttachment('leftHand', new THREE.SphereGeometry(.075, 8, 6), skinMat, 'arm');
+  addAttachment('rightHand', new THREE.SphereGeometry(.075, 8, 6), skinMat, 'arm');
+  addAttachment('leftFoot', new THREE.SphereGeometry(.10, 8, 6), shoesMat, 'leg');
+  addAttachment('rightFoot', new THREE.SphereGeometry(.10, 8, 6), shoesMat, 'leg');
+  addBone('head', 'chest', .07, skinMat, 'head');
+  addBone('chest', 'pelvis', .20, shirtMat, 'torso');
+  addBone('chest', 'leftElbow', .07, shirtMat, 'arm');
+  addBone('leftElbow', 'leftHand', .06, skinMat, 'arm');
+  addBone('chest', 'rightElbow', .07, shirtMat, 'arm');
+  addBone('rightElbow', 'rightHand', .06, skinMat, 'arm');
+  addBone('pelvis', 'leftKnee', .09, pantsMat, 'leg');
+  addBone('leftKnee', 'leftFoot', .08, pantsMat, 'leg');
+  addBone('pelvis', 'rightKnee', .09, pantsMat, 'leg');
+  addBone('rightKnee', 'rightFoot', .08, pantsMat, 'leg');
+  people.push(person);
+  return person;
+}
+
+createPerson(-8, 4, 0xe76f51);
+createPerson(8, -4, 0x4d908e);
+createPerson(-14, 10, 0xf4a261);
+createPerson(12, -12, 0x577590);
+createPerson(-4, -14, 0x90be6d);
+createPerson(14, 4, 0xf9c74f);
+createPerson(36, 8, 0x9b5de5);
+createPerson(-30, 0, 0xef476f);
+
+const player = {
+  pos: new THREE.Vector3(0, 1.7, 12),
+  yaw: 0,
+  pitch: 0,
+  velY: 0,
+  jumpY: 0,
+  onGround: true,
+  health: 100,
+  oxygen: 100
+};
+const keys = {};
+let playing = false;
+let messageTimer = 0;
+let viewKick = 0;
+let muzzleTimer = 0;
+let currentWeapon = 0;
+let lastShot = -10;
+const clock = new THREE.Clock();
+const raycaster = new THREE.Raycaster();
+
+function showMessage(text) {
+  $('message').textContent = text;
+  $('message').style.opacity = '1';
+  messageTimer = 3;
+}
+
+let audioCtx = null;
+function initAudio() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+}
+
+function tone(freq, dur, type = 'square', vol = .06, endFreq = freq) {
+  if (!audioCtx) return;
+  const t = audioCtx.currentTime;
+  const oscillator = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  oscillator.type = type;
+  oscillator.frequency.setValueAtTime(freq, t);
+  oscillator.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), t + dur);
+  gain.gain.setValueAtTime(vol, t);
+  gain.gain.exponentialRampToValueAtTime(.0001, t + dur);
+  oscillator.connect(gain);
+  gain.connect(audioCtx.destination);
+  oscillator.start(t);
+  oscillator.stop(t + dur + .03);
+}
+
+function noise(dur, vol = .08) {
+  if (!audioCtx) return;
+  const length = Math.floor(audioCtx.sampleRate * dur);
+  const buffer = audioCtx.createBuffer(1, length, audioCtx.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < length; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / length);
+  const source = audioCtx.createBufferSource();
+  const gain = audioCtx.createGain();
+  source.buffer = buffer;
+  gain.gain.value = vol;
+  source.connect(gain);
+  gain.connect(audioCtx.destination);
+  source.start();
+}
+
+function weaponSound(kind) {
+  if (kind === 'rocket') { noise(.5, .16); tone(95, .5, 'sawtooth', .12, 30); }
+  else if (kind === 'shotgun') { noise(.25, .18); tone(120, .2, 'square', .1, 40); }
+  else if (kind === 'flame') noise(.08, .025);
+  else if (kind === 'freeze') tone(900, .12, 'sine', .05, 300);
+  else { noise(.08, .08); tone(180, .08, 'square', .06, 70); }
+}
+
+const weapons = [
+  { name: 'Baton', kind: 'melee', damage: 24, range: 2.8, cooldown: .45, pellets: 1, spread: 0 },
+  { name: 'Pistol', kind: 'hitscan', damage: 18, range: 70, cooldown: .22, pellets: 1, spread: .006 },
+  { name: 'Shotgun', kind: 'shotgun', damage: 9, range: 30, cooldown: .8, pellets: 8, spread: .065 },
+  { name: 'Rocket', kind: 'rocket', damage: 75, range: 100, cooldown: 1.2, pellets: 1, spread: 0 },
+  { name: 'Flamethrower', kind: 'flame', damage: 3, range: 8, cooldown: .08, pellets: 1, spread: 0 },
+  { name: 'Freeze Gun', kind: 'freeze', damage: 2, range: 25, cooldown: .25, pellets: 1, spread: .008 }
+];
+
+let weaponModel = new THREE.Group();
+camera.add(weaponModel);
+const muzzle = new THREE.Mesh(new THREE.SphereGeometry(.07, 8, 8), new THREE.MeshBasicMaterial({ color: 0xffe29a }));
+muzzle.position.set(.36, -.20, -1.1);
+muzzle.visible = false;
+camera.add(muzzle);
+
+function buildWeaponModel() {
+  camera.remove(weaponModel);
+  weaponModel = new THREE.Group();
+  const dark = new THREE.MeshStandardMaterial({ color: 0x20262d, roughness: .45, metalness: .55 });
+  const accent = new THREE.MeshStandardMaterial({ color: currentWeapon === 5 ? 0x7de8ff : 0xffb703, roughness: .4, metalness: .35 });
+  const add = (geometry, material, x, y, z, rx = 0, rz = 0) => {
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.set(x, y, z);
+    mesh.rotation.x = rx;
+    mesh.rotation.z = rz;
+    weaponModel.add(mesh);
+  };
+  if (currentWeapon === 0) {
+    add(new THREE.CylinderGeometry(.035, .045, .72, 8), dark, 0, 0, -.18, Math.PI / 2);
+    add(new THREE.CylinderGeometry(.05, .05, .18, 8), accent, 0, 0, .12, Math.PI / 2);
+  } else if (currentWeapon === 1) {
+    add(new THREE.BoxGeometry(.13, .14, .38), dark, 0, 0, -.12);
+    add(new THREE.BoxGeometry(.10, .22, .12), dark, 0, -.15, .02, -.25);
+    add(new THREE.BoxGeometry(.04, .04, .16), accent, 0, .02, -.36);
+  } else if (currentWeapon === 2) {
+    add(new THREE.BoxGeometry(.12, .12, .82), dark, 0, 0, -.25);
+    add(new THREE.BoxGeometry(.16, .16, .28), accent, 0, -.02, .18);
+    add(new THREE.CylinderGeometry(.045, .045, .55, 8), dark, 0, -.02, -.72, Math.PI / 2);
+  } else if (currentWeapon === 3) {
+    add(new THREE.CylinderGeometry(.11, .11, .9, 10), dark, 0, 0, -.25, Math.PI / 2);
+    add(new THREE.CylinderGeometry(.15, .15, .18, 10), accent, 0, 0, -.72, Math.PI / 2);
+    add(new THREE.BoxGeometry(.08, .20, .12), dark, 0, -.15, -.05);
+  } else if (currentWeapon === 4) {
+    add(new THREE.CylinderGeometry(.09, .09, .72, 10), dark, 0, 0, -.22, Math.PI / 2);
+    add(new THREE.CylinderGeometry(.14, .14, .36, 10), accent, -.16, -.08, .05, Math.PI / 2);
+    add(new THREE.CylinderGeometry(.04, .04, .35, 8), dark, 0, 0, -.65, Math.PI / 2);
+  } else {
+    add(new THREE.BoxGeometry(.18, .16, .48), dark, 0, 0, -.16);
+    add(new THREE.CylinderGeometry(.06, .06, .32, 8), accent, 0, 0, -.48, Math.PI / 2);
+    add(new THREE.BoxGeometry(.08, .22, .12), dark, 0, -.16, .02, -.25);
+  }
+  weaponModel.position.set(.36, -.28, -.65);
+  camera.add(weaponModel);
+}
+
+buildWeaponModel();
+
+function selectWeapon(index) {
+  currentWeapon = clamp(index, 0, weapons.length - 1);
+  buildWeaponModel();
+  $('weapon-name').textContent = weapons[currentWeapon].name;
+}
+
+function getTargets() {
+  const targets = [];
+  people.forEach((person) => targets.push(...person.hitMeshes));
+  barrels.forEach((barrel) => { if (!barrel.exploded) targets.push(barrel.mesh); });
+  return targets;
+}
+
+const effects = [];
+function spawnFlame(pos) {
+  const material = new THREE.MeshBasicMaterial({ color: Math.random() > .5 ? 0xff7600 : 0xffd166, transparent: true, opacity: .85 });
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(.12, 6, 6), material);
+  mesh.position.copy(pos);
+  scene.add(mesh);
+  effects.push({ mesh, life: .45, maxLife: .45, update: (m, dt, t) => { m.position.y += dt * 1.3; m.scale.setScalar(1 + (1 - t) * 2); m.material.opacity = t * .8; } });
+}
+
+function spawnBubble(pos) {
+  const material = new THREE.MeshBasicMaterial({ color: 0xc9f2ff, transparent: true, opacity: .75 });
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(.045, 6, 6), material);
+  mesh.position.copy(pos);
+  scene.add(mesh);
+  effects.push({ mesh, life: .8, maxLife: .8, update: (m, dt, t) => { m.position.y += dt * .8; m.material.opacity = t * .7; } });
+}
+
+function spawnExplosion(pos) {
+  const material = new THREE.MeshBasicMaterial({ color: 0xff7722, transparent: true, opacity: .9 });
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 10), material);
+  mesh.position.copy(pos);
+  scene.add(mesh);
+  effects.push({ mesh, life: .6, maxLife: .6, update: (m, dt, t) => { m.scale.setScalar(.3 + (1 - t) * 5); m.material.opacity = t * .9; } });
+  noise(.7, .25);
+  tone(70, .6, 'sawtooth', .16, 25);
+}
+
+function updateEffects(dt) {
+  for (let i = effects.length - 1; i >= 0; i--) {
+    const effect = effects[i];
+    effect.life -= dt;
+    if (effect.life <= 0) {
+      scene.remove(effect.mesh);
+      effect.mesh.geometry.dispose();
+      effect.mesh.material.dispose();
+      effects.splice(i, 1);
+    } else effect.update(effect.mesh, dt, effect.life / effect.maxLife);
+  }
+}
+
+function damagePerson(person, amount, point, direction, force = .25) {
+  if (!person) return;
+  person.health = Math.max(0, person.health - amount);
+  person.ragdoll = true;
+  person.downTimer = 7;
+  if (person.health <= 0) person.dead = true;
+  const center = point ? point.clone() : person.particles.chest.pos.clone();
+  Object.values(person.particles).forEach((particle) => {
+    const delta = particle.pos.clone().sub(center);
+    const dist = delta.length();
+    if (dist < 2.5) {
+      if (dist < .001) delta.set(0, 1, 0); else delta.normalize();
+      if (direction) delta.add(direction.clone().multiplyScalar(.35)).normalize();
+      particle.prev.addScaledVector(delta, -force * (1 - dist / 2.5));
+    }
+  });
+  if (person.dead && !person.wasDead) showMessage('A citizen is down. Get close and press E to revive.');
+  person.wasDead = person.dead;
+}
+
+function explodeBarrel(barrel) {
+  if (barrel.exploded) return;
+  barrel.exploded = true;
+  const pos = barrel.mesh.position.clone();
+  scene.remove(barrel.mesh);
+  explode(pos, 5.5, 65);
+}
+
+function explode(pos, radius = 6, damage = 75) {
+  spawnExplosion(pos);
+  people.forEach((person) => {
+    const center = person.particles.chest.pos;
+    const dist = center.distanceTo(pos);
+    if (dist < radius) {
+      const direction = center.clone().sub(pos).normalize();
+      damagePerson(person, damage * (1 - dist / radius), pos, direction, 1.15);
+    }
+  });
+  barrels.forEach((barrel) => {
+    if (!barrel.exploded && barrel.mesh.position.distanceTo(pos) < radius * .75) explodeBarrel(barrel);
+  });
+}
+
+function handleHit(hit, weapon, direction) {
+  const person = hit.object.userData.person;
+  if (person) {
+    const multiplier = hit.object.userData.part === 'head' ? 1.7 : 1;
+    damagePerson(person, weapon.damage * multiplier, hit.point, direction, weapon.kind === 'melee' ? .45 : .24);
+    if (weapon.kind === 'freeze') person.freeze = Math.max(person.freeze, 4);
+    if (weapon.kind === 'flame') person.burn = Math.max(person.burn, 5);
+    return;
+  }
+  const barrel = hit.object.userData.barrel;
+  if (barrel && !barrel.exploded) {
+    barrel.health -= weapon.damage;
+    if (barrel.health <= 0) explodeBarrel(barrel);
+  }
+}
+
+function fireHitscan(weapon) {
+  scene.updateMatrixWorld();
+  for (let i = 0; i < weapon.pellets; i++) {
+    const direction = camera.getWorldDirection(new THREE.Vector3());
+    direction.x += (Math.random() - .5) * weapon.spread;
+    direction.y += (Math.random() - .5) * weapon.spread;
+    direction.z += (Math.random() - .5) * weapon.spread;
+    direction.normalize();
+    raycaster.set(camera.position, direction);
+    raycaster.far = weapon.range;
+    const hits = raycaster.intersectObjects(getTargets(), false);
+    if (hits.length) handleHit(hits[0], weapon, direction);
+  }
+}
+
+function fireFlame(weapon) {
+  const origin = camera.position.clone();
+  const direction = camera.getWorldDirection(new THREE.Vector3());
+  people.forEach((person) => {
+    const toPerson = person.particles.chest.pos.clone().sub(origin);
+    const dist = toPerson.length();
+    if (dist < weapon.range && toPerson.normalize().dot(direction) > .86) {
+      damagePerson(person, weapon.damage, person.particles.chest.pos, direction, .025);
+      person.burn = Math.max(person.burn, 5);
+    }
+  });
+  const flamePos = origin.clone().addScaledVector(direction, 1.5 + Math.random() * 3);
+  flamePos.x += (Math.random() - .5) * .5;
+  flamePos.y += (Math.random() - .5) * .5;
+  flamePos.z += (Math.random() - .5) * .5;
+  spawnFlame(flamePos);
+}
+
+const projectiles = [];
+function fireRocket() {
+  const direction = camera.getWorldDirection(new THREE.Vector3());
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(.12, 8, 8), new THREE.MeshBasicMaterial({ color: 0xffb703 }));
+  mesh.position.copy(camera.position).addScaledVector(direction, .8);
+  scene.add(mesh);
+  projectiles.push({ mesh, vel: direction.multiplyScalar(28), life: 4 });
+}
+
+function updateProjectiles(dt) {
+  for (let i = projectiles.length - 1; i >= 0; i--) {
+    const projectile = projectiles[i];
+    projectile.life -= dt;
+    projectile.mesh.position.addScaledVector(projectile.vel, dt);
+    const pos = projectile.mesh.position;
+    let hit = pos.y < .12 || Math.abs(pos.x) > 65 || Math.abs(pos.z) > 65;
+    if (!hit) {
+      colliders.forEach((collider) => {
+        if (pos.y < collider.h && pos.x > collider.minX && pos.x < collider.maxX && pos.z > collider.minZ && pos.z < collider.maxZ) hit = true;
+      });
+    }
+    if (!hit) people.forEach((person) => { if (pos.distanceTo(person.particles.chest.pos) < .85) hit = true; });
+    if (!hit) barrels.forEach((barrel) => { if (!barrel.exploded && pos.distanceTo(barrel.mesh.position) < 1) hit = true; });
+    if (hit || projectile.life <= 0) {
+      if (hit) explode(pos.clone());
+      scene.remove(projectile.mesh);
+      projectile.mesh.geometry.dispose();
+      projectile.mesh.material.dispose();
+      projectiles.splice(i, 1);
+    }
+  }
+}
+
+function shoot() {
+  if (!playing || document.pointerLockElement !== renderer.domElement) return;
+  const now = clock.elapsedTime;
+  const weapon = weapons[currentWeapon];
+  if (now - lastShot < weapon.cooldown) return;
+  lastShot = now;
+  weaponSound(weapon.kind);
+  muzzle.visible = true;
+  muzzleTimer = .05;
+  viewKick = .12;
+  if (weapon.kind === 'rocket') fireRocket();
+  else if (weapon.kind === 'flame') fireFlame(weapon);
+  else fireHitscan(weapon);
+}
+
+function nearestPerson(range = 3.2) {
+  let nearest = null;
+  let best = range;
+  people.forEach((person) => {
+    const dist = person.particles.chest.pos.distanceTo(camera.position);
+    if (dist < best) { best = dist; nearest = person; }
+  });
+  return nearest;
+}
+
+function rescuePerson(person) {
+  const pos = person.particles.pelvis.pos;
+  const options = [
+    { x: WATER.minX - 1.2, z: pos.z, d: Math.abs(pos.x - WATER.minX) },
+    { x: WATER.maxX + 1.2, z: pos.z, d: Math.abs(WATER.maxX - pos.x) },
+    { x: pos.x, z: WATER.minZ - 1.2, d: Math.abs(pos.z - WATER.minZ) },
+    { x: pos.x, z: WATER.maxZ + 1.2, d: Math.abs(WATER.maxZ - pos.z) }
+  ].sort((a, b) => a.d - b.d);
+  const target = options[0];
+  const offset = new THREE.Vector3(target.x - pos.x, 0, target.z - pos.z);
+  Object.values(person.particles).forEach((particle) => {
+    particle.pos.add(offset);
+    particle.prev.add(offset);
+    particle.pos.y = Math.max(particle.pos.y, particle.radius);
+  });
+  person.root.set(target.x, 0, target.z);
+  person.oxygen = 100;
+  person.burn = 0;
+  person.ragdoll = false;
+  showMessage('Pulled the citizen to shore.');
+}
+
+function helpNearest() {
+  if (!playing) return;
+  const person = nearestPerson();
+  if (!person) { showMessage('No one close enough to help.'); return; }
+  if (person.dead) {
+    person.dead = false;
+    person.wasDead = false;
+    person.health = 45;
+    person.ragdoll = false;
+    person.oxygen = 100;
+    person.burn = 0;
+    person.downTimer = 0;
+    showMessage('Citizen revived.');
+  } else if (person.burn > 0) {
+    person.burn = 0;
+    person.health = Math.min(100, person.health + 10);
+    showMessage('Fire extinguished.');
+  } else if (inWater(person.particles.chest.pos)) {
+    rescuePerson(person);
+  } else {
+    person.health = Math.min(100, person.health + 30);
+    person.ragdoll = false;
+    person.downTimer = 0;
+    showMessage('Citizen healed and back on their feet.');
+  }
+  tone(660, .15, 'sine', .06, 990);
+}
+
+function updateWander(person, dt) {
+  person.phase += dt * person.speed * 5;
+  if (Math.random() < dt * .3) person.heading += (Math.random() - .5) * 2;
+  const forward = new THREE.Vector3(Math.sin(person.heading), 0, Math.cos(person.heading));
+  const next = person.root.clone().addScaledVector(forward, person.speed * dt);
+  if (inWater(next) || Math.abs(next.x) > 52 || Math.abs(next.z) > 52) person.heading += Math.PI;
+  else person.root.copy(next);
+}
+
+function applyUprightTargets(person) {
+  const swing = Math.sin(person.phase) * .16;
+  const target = (x, y, z) => new THREE.Vector3(x, y, z).applyAxisAngle(Y_AXIS, person.heading).add(person.root);
+  const targets = {
+    pelvis: target(0, 1.02, 0),
+    chest: target(0, 1.43, 0),
+    head: target(0, 1.82, 0),
+    leftElbow: target(-.30, 1.25, swing),
+    leftHand: target(-.34, .94, swing * 1.4),
+    rightElbow: target(.30, 1.25, -swing),
+    rightHand: target(.34, .94, -swing * 1.4),
+    leftKnee: target(-.15, .55, swing),
+    leftFoot: target(-.15, .12, swing * 1.3),
+    rightKnee: target(.15, .55, -swing),
+    rightFoot: target(.15, .12, -swing * 1.3)
+  };
+  Object.entries(targets).forEach(([key, value]) => {
+    const particle = person.particles[key];
+    particle.pos.lerp(value, .3);
+    particle.prev.lerp(value, .3);
+  });
+}
+
+function integratePerson(person, dt) {
+  const frozen = person.freeze > 0;
+  Object.entries(person.particles).forEach(([key, particle]) => {
+    if (frozen) { particle.prev.copy(particle.pos); return; }
+    const submerged = inWater(particle.pos) && particle.pos.y < WATER.level;
+    const damping = submerged ? .96 : .985;
+    const vx = (particle.pos.x - particle.prev.x) * damping;
+    const vy = (particle.pos.y - particle.prev.y) * damping;
+    const vz = (particle.pos.z - particle.prev.z) * damping;
+    particle.prev.copy(particle.pos);
+    particle.pos.x += vx;
+    particle.pos.y += vy - 9.81 * dt * dt;
+    particle.pos.z += vz;
+    if (submerged) particle.pos.y += key === 'head' ? .0008 : .004;
+  });
+}
+
+function solveConstraints(person) {
+  for (let iteration = 0; iteration < 4; iteration++) {
+    person.constraints.forEach((constraint) => {
+      const a = constraint.a;
+      const b = constraint.b;
+      const delta = b.pos.clone().sub(a.pos);
+      const dist = delta.length() || .0001;
+      const difference = (dist - constraint.rest) / dist * constraint.stiffness;
+      const total = a.invMass + b.invMass;
+      if (!total) return;
+      a.pos.addScaledVector(delta, difference * (a.invMass / total));
+      b.pos.addScaledVector(delta, -difference * (b.invMass / total));
+    });
+  }
+}
+
+function collideParticles(person) {
+  Object.values(person.particles).forEach((particle) => {
+    if (particle.pos.y < particle.radius) {
+      particle.pos.y = particle.radius;
+      particle.prev.x = particle.pos.x - (particle.pos.x - particle.prev.x) * .82;
+      particle.prev.z = particle.pos.z - (particle.pos.z - particle.prev.z) * .82;
+    }
+    colliders.forEach((collider) => {
+      if (particle.pos.y >= collider.h) return;
+      const minX = collider.minX - particle.radius;
+      const maxX = collider.maxX + particle.radius;
+      const minZ = collider.minZ - particle.radius;
+      const maxZ = collider.maxZ + particle.radius;
+      if (particle.pos.x <= minX || particle.pos.x >= maxX || particle.pos.z <= minZ || particle.pos.z >= maxZ) return;
+      const left = particle.pos.x - minX;
+      const right = maxX - particle.pos.x;
+      const near = particle.pos.z - minZ;
+      const far = maxZ - particle.pos.z;
+      const smallest = Math.min(left, right, near, far);
+      if (smallest === left) particle.pos.x = minX;
+      else if (smallest === right) particle.pos.x = maxX;
+      else if (smallest === near) particle.pos.z = minZ;
+      else particle.pos.z = maxZ;
+    });
+  });
+}
+
+function updatePersonPhysics(person, dt) {
+  if (person.freeze > 0) person.freeze = Math.max(0, person.freeze - dt);
+  if (!person.ragdoll && !person.dead) updateWander(person, dt);
+  integratePerson(person, dt);
+  if (!person.ragdoll && !person.dead) applyUprightTargets(person);
+  solveConstraints(person);
+  collideParticles(person);
+  const head = person.particles.head.pos;
+  const submerged = inWater(head) && head.y < WATER.level - .04;
+  if (submerged) {
+    person.oxygen = Math.max(0, person.oxygen - dt * 8);
+    person.bubbleTimer -= dt;
+    if (person.bubbleTimer <= 0) { spawnBubble(head); person.bubbleTimer = .45; }
+  } else person.oxygen = Math.min(100, person.oxygen + dt * 15);
+  if (person.oxygen <= 0) { person.health -= dt * 10; person.ragdoll = true; }
+  if (person.burn > 0) {
+    person.burn = Math.max(0, person.burn - dt);
+    person.health -= dt * 3.5;
+    if (inWater(person.particles.chest.pos)) person.burn = Math.max(0, person.burn - dt * 4);
+    person.flameTimer -= dt;
+    if (person.flameTimer <= 0) {
+      const particles = Object.values(person.particles);
+      spawnFlame(particles[Math.floor(Math.random() * particles.length)].pos.clone());
+      person.flameTimer = .12 + Math.random() * .1;
+    }
+  }
+  barrels.forEach((barrel) => {
+    if (barrel.burning && !barrel.exploded && person.root.distanceTo(barrel.mesh.position) < 2.4) person.burn = Math.max(person.burn, 2.5);
+  });
+  if (person.health <= 0) { person.health = 0; person.dead = true; person.ragdoll = true; }
+  if (person.ragdoll && !person.dead) {
+    person.downTimer -= dt;
+    if (person.downTimer <= 0) person.ragdoll = false;
+  }
+  if (person.ragdoll) person.root.set(person.particles.pelvis.pos.x, 0, person.particles.pelvis.pos.z);
+}
+
+function updatePersonMeshes(person) {
+  person.bones.forEach((bone) => {
+    const direction = bone.b.pos.clone().sub(bone.a.pos);
+    const length = direction.length() || .001;
+    bone.mesh.position.copy(bone.a.pos).add(bone.b.pos).multiplyScalar(.5);
+    bone.mesh.scale.set(1, length, 1);
+    bone.mesh.quaternion.setFromUnitVectors(Y_AXIS, direction.normalize());
+  });
+  person.attachments.forEach((attachment) => attachment.mesh.position.copy(attachment.particle.pos));
+  person.shirtMat.emissive.setHex(person.burn > 0 ? 0x662200 : 0x000000);
+}
+
+function resolvePlayerCollisions() {
+  colliders.forEach((collider) => {
+    const radius = .45;
+    const minX = collider.minX - radius;
+    const maxX = collider.maxX + radius;
+    const minZ = collider.minZ - radius;
+    const maxZ = collider.maxZ + radius;
+    if (player.pos.x <= minX || player.pos.x >= maxX || player.pos.z <= minZ || player.pos.z >= maxZ) return;
+    const left = player.pos.x - minX;
+    const right = maxX - player.pos.x;
+    const near = player.pos.z - minZ;
+    const far = maxZ - player.pos.z;
+    const smallest = Math.min(left, right, near, far);
+    if (smallest === left) player.pos.x = minX;
+    else if (smallest === right) player.pos.x = maxX;
+    else if (smallest === near) player.pos.z = minZ;
+    else player.pos.z = maxZ;
+  });
+}
+
+function updatePlayer(dt) {
+  const forward = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
+  const right = new THREE.Vector3(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
+  const move = new THREE.Vector3();
+  if (keys.KeyW) move.add(forward);
+  if (keys.KeyS) move.sub(forward);
+  if (keys.KeyD) move.add(right);
+  if (keys.KeyA) move.sub(right);
+  const water = inWater(player.pos);
+  if (move.lengthSq() > 0) {
+    move.normalize();
+    const speed = water ? 2.4 : (keys.ShiftLeft || keys.ShiftRight ? 8 : 5);
+    player.pos.addScaledVector(move, speed * dt);
+  }
+  player.pos.x = clamp(player.pos.x, -58, 58);
+  player.pos.z = clamp(player.pos.z, -58, 58);
+  resolvePlayerCollisions();
+  if (keys.Space && player.onGround && !water) { player.velY = 5; player.onGround = false; }
+  if (!water) {
+    player.velY -= 12 * dt;
+    player.jumpY += player.velY * dt;
+    if (player.jumpY <= 0) { player.jumpY = 0; player.velY = 0; player.onGround = true; }
+  } else { player.jumpY = 0; player.velY = 0; player.onGround = true; }
+  const targetY = water ? .05 : 1.7 + player.jumpY;
+  player.pos.y = THREE.MathUtils.lerp(player.pos.y, targetY, Math.min(1, dt * 8));
+  camera.position.copy(player.pos);
+  camera.rotation.y = player.yaw;
+  camera.rotation.x = player.pitch;
+  const submerged = water && camera.position.y < WATER.level;
+  if (submerged) player.oxygen = Math.max(0, player.oxygen - dt * 8);
+  else player.oxygen = Math.min(100, player.oxygen + dt * 15);
+  if (player.oxygen <= 0) player.health -= dt * 10;
+  else player.health = Math.min(100, player.health + dt * 2);
+  if (player.health <= 0) {
+    player.health = 100;
+    player.oxygen = 100;
+    player.pos.set(0, 1.7, 12);
+    showMessage('You were overwhelmed. Respawned at the park.');
+  }
+}
+
+function updateHUD() {
+  $('health-fill').style.width = `${clamp(player.health, 0, 100)}%`;
+  $('oxygen-fill').style.width = `${clamp(player.oxygen, 0, 100)}%`;
+  $('health-text').textContent = Math.ceil(player.health);
+  $('oxygen-text').textContent = Math.ceil(player.oxygen);
+  const active = people.filter((person) => !person.dead).length;
+  $('people-count').textContent = `${active}/${people.length} ACTIVE`;
+  const near = nearestPerson();
+  if (near) {
+    let action = 'HEAL';
+    if (near.dead) action = 'REVIVE';
+    else if (near.burn > 0) action = 'EXTINGUISH';
+    else if (inWater(near.particles.chest.pos)) action = 'RESCUE FROM WATER';
+    else if (!near.ragdoll && near.health >= 100) action = '';
+    $('prompt').textContent = action ? `[E] ${action}` : '';
+    $('prompt').style.display = action ? 'block' : 'none';
+  } else $('prompt').style.display = 'none';
+  $('damage-vignette').style.opacity = String(clamp((60 - player.health) / 60, 0, .85));
+}
+
+function startGame() {
+  initAudio();
+  playing = true;
+  $('start').classList.add('hidden');
+  $('pause').classList.add('hidden');
+  renderer.domElement.requestPointerLock();
+}
+
+$('start-btn').addEventListener('click', startGame);
+$('resume-btn').addEventListener('click', () => renderer.domElement.requestPointerLock());
+renderer.domElement.addEventListener('click', () => {
+  if (playing && document.pointerLockElement !== renderer.domElement) renderer.domElement.requestPointerLock();
+});
+document.addEventListener('pointerlockchange', () => {
+  if (!playing) return;
+  if (document.pointerLockElement === renderer.domElement) $('pause').classList.add('hidden');
+  else $('pause').classList.remove('hidden');
+});
+document.addEventListener('mousedown', (event) => {
+  if (event.button === 0 && playing && document.pointerLockElement === renderer.domElement) shoot();
+});
+document.addEventListener('mousemove', (event) => {
+  if (document.pointerLockElement !== renderer.domElement) return;
+  player.yaw -= event.movementX * .0022;
+  player.pitch = clamp(player.pitch - event.movementY * .0022, -1.45, 1.45);
+});
+document.addEventListener('keydown', (event) => {
+  keys[event.code] = true;
+  if (event.code === 'Space') event.preventDefault();
+  if (!playing) return;
+  if (event.code === 'KeyE') helpNearest();
+  if (/^Digit[1-6]$/.test(event.code)) selectWeapon(Number(event.code.slice(-1)) - 1);
+});
+document.addEventListener('keyup', (event) => { keys[event.code] = false; });
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+let accumulator = 0;
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), .05);
+  if (playing && document.pointerLockElement === renderer.domElement) {
+    accumulator += dt;
+    while (accumulator >= 1 / 60) {
+      people.forEach((person) => updatePersonPhysics(person, 1 / 60));
+      accumulator -= 1 / 60;
+    }
+    updatePlayer(dt);
+    updateProjectiles(dt);
+    updateEffects(dt);
+    barrels.forEach((barrel) => {
+      if (barrel.burning && !barrel.exploded && Math.random() < dt * 8) spawnFlame(barrel.mesh.position.clone().add(new THREE.Vector3((Math.random() - .5) * .4, .6, (Math.random() - .5) * .4)));
+    });
+    if (messageTimer > 0) {
+      messageTimer -= dt;
+      if (messageTimer <= 0) $('message').style.opacity = '0';
+    }
+    if (muzzleTimer > 0) {
+      muzzleTimer -= dt;
+      if (muzzleTimer <= 0) muzzle.visible = false;
+    }
+    viewKick = Math.max(0, viewKick - dt * .8);
+    weaponModel.position.z = -.65 + viewKick;
+  }
+  people.forEach(updatePersonMeshes);
+  updateHUD();
+  renderer.render(scene, camera);
+}
+
+camera.position.copy(player.pos);
+animate();
+</script>
+</body>
+</html>
